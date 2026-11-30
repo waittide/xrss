@@ -1,5 +1,9 @@
-use jiff::Timestamp;
+use std::collections::HashMap;
 
+use jiff::Timestamp;
+use serde_json::Value;
+
+use crate::domain::plugin::{PluginRouteMeta, PluginSettingField};
 use crate::domain::user::UserPreferences;
 
 #[derive(Debug, toasty::Model)]
@@ -198,4 +202,49 @@ pub(crate) struct EnclosureModel {
     pub mime_type: String,
     pub size: i64,
     pub media_progression: i64,
+}
+
+#[derive(Debug, toasty::Model)]
+#[table = "rss_plugins"]
+pub(crate) struct UserPluginModel {
+    #[key]
+    pub id: i64,
+
+    #[index]
+    pub user_id: i64,
+
+    #[index]
+    pub plugin_id: String,
+
+    pub name: String,
+    pub version: String,
+
+    #[column(type = text)]
+    pub description: String,
+
+    #[column(type = text)]
+    pub base_url: String,
+
+    pub group_name: String,
+    pub enabled: bool,
+
+    #[column(type = text)]
+    pub code: String,
+
+    #[column(type = text)]
+    pub source_url: String,
+
+    pub sha256: String,
+
+    #[column(type = text)]
+    pub routes: toasty::Json<Vec<PluginRouteMeta>>,
+
+    #[column(type = text)]
+    pub settings_schema: toasty::Json<Vec<PluginSettingField>>,
+
+    #[column(type = text)]
+    pub settings_values: toasty::Json<HashMap<String, Value>>,
+
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }

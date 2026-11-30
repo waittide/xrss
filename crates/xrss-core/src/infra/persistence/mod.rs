@@ -10,6 +10,7 @@ use tracing::info;
 use crate::domain::error::{DomainError, DomainResult};
 use models::{
     ApiKeyModel, CategoryModel, EnclosureModel, EntryModel, FeedModel, IconModel, UserModel,
+    UserPluginModel,
 };
 
 pub fn register_models(set: &mut ModelSet) {
@@ -20,6 +21,7 @@ pub fn register_models(set: &mut ModelSet) {
     <FeedModel as Model>::register(set);
     <EntryModel as Model>::register(set);
     <EnclosureModel as Model>::register(set);
+    <UserPluginModel as Model>::register(set);
 }
 
 pub fn ensure_sqlite_parent_dir(database_url: &str) -> DomainResult<()> {
@@ -89,6 +91,21 @@ pub async fn connect_and_init(database_url: &str) -> DomainResult<Db> {
         db.push_schema()
             .await
             .map_err(|e| DomainError::Persistence(format!("failed to push schema: {e}")))?;
+    } else if UserPluginModel::all().limit(1).exec(&mut db).await.is_err() {
+        info!("migrating rss_plugins table via toasty");
+        let mut missing = ModelSet::new();
+        <UserPluginModel as Model>::register(&mut missing);
+        let bootstrap = Db::builder()
+            .models(missing)
+            .connect(database_url)
+            .await
+            .map_err(|e| {
+                DomainError::Persistence(format!("failed to connect migration db: {e}"))
+            })?;
+        bootstrap
+            .push_schema()
+            .await
+            .map_err(|e| DomainError::Persistence(format!("failed to migrate rss_plugins: {e}")))?;
     }
 
     // Ensure helpful composite indexes across SQLite / PostgreSQL / MySQL.

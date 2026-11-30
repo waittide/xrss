@@ -2,8 +2,10 @@ pub mod application;
 pub mod domain;
 pub mod feed;
 pub mod infra;
+pub mod plugin;
 
 pub use application::auth::AuthService;
+pub use application::plugin::PluginService;
 pub use application::rss::RssService;
 pub use domain::error::{DomainError, DomainResult};
 pub use infra::persistence::store::RssStore;

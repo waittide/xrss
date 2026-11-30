@@ -1,6 +1,7 @@
 pub mod api_fever;
 pub mod api_greader;
 pub mod api_miniflux;
+pub mod api_plugins;
 pub mod api_web;
 pub mod auth_extract;
 pub mod error;
@@ -115,8 +116,12 @@ impl XrssApp {
         }
 
         let mut router = Router::new()
-            .nest("/api/v1", api_web::web_api_router())
+            .nest(
+                "/api/v1",
+                api_web::web_api_router().merge(api_plugins::web_plugins_router()),
+            )
             .nest("/v1", api_miniflux::miniflux_router())
+            .merge(api_plugins::hub_router())
             .merge(api_fever::fever_router())
             .merge(api_greader::greader_router())
             .fallback(static_files::serve_spa)

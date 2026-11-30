@@ -90,6 +90,8 @@ pub async fn serve_spa(State(state): State<AppState>, method: Method, uri: Uri) 
         || req_path.starts_with("/reader/")
         || req_path == "/accounts"
         || req_path.starts_with("/accounts/")
+        || req_path == "/hub"
+        || req_path.starts_with("/hub/")
     {
         return (StatusCode::NOT_FOUND, "Not Found").into_response();
     }

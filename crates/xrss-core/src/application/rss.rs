@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use jiff::{SignedDuration, Timestamp};
 use tracing::warn;
 
+use crate::application::plugin::PluginService;
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::id::next_id;
 use crate::domain::rss::{
@@ -19,6 +22,7 @@ use crate::infra::security::validate_remote_url;
 pub struct RssService {
     store: RssStore,
     fetcher: FeedFetcher,
+    plugins: PluginService,
     polling_interval_secs: i64,
 }
 
@@ -29,11 +33,17 @@ impl RssService {
         polling_interval_secs: u64,
     ) -> DomainResult<Self> {
         let fetcher = FeedFetcher::new(allow_private_ips)?;
+        let plugins = PluginService::new(store.clone(), allow_private_ips)?;
         Ok(Self {
             store,
             fetcher,
+            plugins,
             polling_interval_secs: polling_interval_secs.max(60) as i64,
         })
+    }
+
+    pub fn plugins(&self) -> &PluginService {
+        &self.plugins
     }
 
     pub fn store(&self) -> &RssStore {
@@ -200,29 +210,45 @@ impl RssService {
             None => self.ensure_default_category(user_id).await?.id,
         };
 
-        // Try direct fetch; if it is an HTML page, auto-discover the first feed URL.
-        let fetch_opts = FetchOptions {
-            etag: None,
-            last_modified: None,
-            user_agent: input.user_agent.clone(),
-            username: input.username.clone(),
-            password: input.password.clone(),
-            ignore_http_cache: true,
-        };
-
-        let mut target_url = raw_url.to_string();
-        let outcome = match self.fetcher.fetch_feed(&target_url, &fetch_opts).await {
-            Ok(out) => out,
-            Err(DomainError::Parse(_)) => {
-                let discovered = self.fetcher.discover(&target_url).await?;
-                let first = discovered
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| DomainError::NotFound("no feeds found".into()))?;
-                target_url = first.url;
-                self.fetcher.fetch_feed(&target_url, &fetch_opts).await?
+        // Support native `xrss-plugin://<plugin_id>/<route_path>` subscriptions directly
+        let outcome = if let Some((plugin_slug, route_path, query)) = parse_plugin_feed_url(raw_url)
+        {
+            let data = self
+                .plugins
+                .execute_route(user_id, &plugin_slug, &route_path, query)
+                .await?;
+            let parsed = data.into_parsed_feed(raw_url);
+            FetchOutcome::Updated {
+                feed: Box::new(parsed),
+                final_url: raw_url.to_string(),
+                etag: String::new(),
+                last_modified: String::new(),
             }
-            Err(err) => return Err(err),
+        } else {
+            // Try direct fetch; if it is an HTML page, auto-discover the first feed URL.
+            let fetch_opts = FetchOptions {
+                etag: None,
+                last_modified: None,
+                user_agent: input.user_agent.clone(),
+                username: input.username.clone(),
+                password: input.password.clone(),
+                ignore_http_cache: true,
+            };
+
+            let mut target_url = raw_url.to_string();
+            match self.fetcher.fetch_feed(&target_url, &fetch_opts).await {
+                Ok(out) => out,
+                Err(DomainError::Parse(_)) => {
+                    let discovered = self.fetcher.discover(&target_url).await?;
+                    let first = discovered
+                        .into_iter()
+                        .next()
+                        .ok_or_else(|| DomainError::NotFound("no feeds found".into()))?;
+                    target_url = first.url;
+                    self.fetcher.fetch_feed(&target_url, &fetch_opts).await?
+                }
+                Err(err) => return Err(err),
+            }
         };
 
         let FetchOutcome::Updated {
@@ -390,7 +416,22 @@ impl RssService {
             ignore_http_cache: feed.ignore_http_cache,
         };
 
-        match self.fetcher.fetch_feed(&feed.feed_url, &opts).await {
+        let fetch_res =
+            if let Some((plugin_slug, route_path, query)) = parse_plugin_feed_url(&feed.feed_url) {
+                self.plugins
+                    .execute_route(feed.user_id, &plugin_slug, &route_path, query)
+                    .await
+                    .map(|data| FetchOutcome::Updated {
+                        feed: Box::new(data.into_parsed_feed(&feed.feed_url)),
+                        final_url: feed.feed_url.clone(),
+                        etag: String::new(),
+                        last_modified: String::new(),
+                    })
+            } else {
+                self.fetcher.fetch_feed(&feed.feed_url, &opts).await
+            };
+
+        match fetch_res {
             Ok(FetchOutcome::NotModified) => {
                 feed.checked_at = Some(now);
                 feed.next_check_at =
@@ -861,4 +902,31 @@ impl RssService {
         }
         Ok(imported)
     }
+}
+
+/// Parses `xrss-plugin://<plugin_id>/<route_path>?<query>` into `(plugin_id, route_path, query)`.
+pub fn parse_plugin_feed_url(raw: &str) -> Option<(String, String, HashMap<String, String>)> {
+    let rest = raw.trim().strip_prefix("xrss-plugin://")?;
+    let (path_part, query_part) = match rest.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (rest, None),
+    };
+    let (plugin_id, route_tail) = match path_part.split_once('/') {
+        Some((id, tail)) => (id.trim(), format!("/{}", tail.trim_start_matches('/'))),
+        None => (path_part.trim(), "/".to_string()),
+    };
+    if plugin_id.is_empty() {
+        return None;
+    }
+    let mut query = HashMap::new();
+    if let Some(qs) = query_part {
+        for pair in qs.split('&') {
+            if let Some((k, v)) = pair.split_once('=')
+                && !k.trim().is_empty()
+            {
+                query.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+    }
+    Some((plugin_id.to_string(), route_tail, query))
 }
