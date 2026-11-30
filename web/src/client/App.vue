@@ -19,6 +19,7 @@ import ReadingPane from './components/ReadingPane.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import SubscribeModal from './components/SubscribeModal.vue'
 import TypographyDialog from './components/TypographyDialog.vue'
+import { useNavigationStack } from './composables/useNavigationStack'
 import { useClientStore, type FlowFilter } from './stores/client'
 import { htmlToPlainText } from './utils/reading'
 
@@ -31,11 +32,92 @@ const accountModalOpen = ref(false)
 const subscribeModalOpen = ref(false)
 const typographyOpen = ref(false)
 const settingsOpen = ref(false)
+const settingsInDetail = ref(false)
 const editingFeed = ref<ClientFeedDto | null>(null)
 const editingCategory = ref<ClientCategoryDto | null>(null)
 const lightboxSrc = ref<string | null>(null)
 const speaking = ref(false)
 const fetchingFull = ref(false)
+
+const compactMedia =
+  typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)') : null
+const isCompactViewport = ref(compactMedia ? compactMedia.matches : false)
+const onCompactMediaChange = (ev: MediaQueryListEvent) => {
+  isCompactViewport.value = ev.matches
+}
+compactMedia?.addEventListener('change', onCompactMediaChange)
+
+const navigationDepth = computed(() => {
+  let depth = 0
+  if (settingsOpen.value) {
+    depth += 1
+    if (isCompactViewport.value && settingsInDetail.value) {
+      depth += 1
+    }
+  } else if (isCompactViewport.value) {
+    if (mobilePane.value === 'reading') depth += 2
+    else if (mobilePane.value === 'flow') depth += 1
+  }
+  if (lightboxSrc.value) depth += 1
+  if (editingFeed.value) depth += 1
+  if (editingCategory.value) depth += 1
+  if (accountModalOpen.value) depth += 1
+  if (subscribeModalOpen.value) depth += 1
+  if (typographyOpen.value) depth += 1
+  return depth
+})
+
+function handleSystemBackStep(): void {
+  if (lightboxSrc.value) {
+    lightboxSrc.value = null
+    return
+  }
+  if (editingFeed.value) {
+    editingFeed.value = null
+    return
+  }
+  if (editingCategory.value) {
+    editingCategory.value = null
+    return
+  }
+  if (accountModalOpen.value) {
+    accountModalOpen.value = false
+    return
+  }
+  if (subscribeModalOpen.value) {
+    subscribeModalOpen.value = false
+    return
+  }
+  if (typographyOpen.value) {
+    typographyOpen.value = false
+    return
+  }
+  if (settingsOpen.value) {
+    if (isCompactViewport.value && settingsInDetail.value) {
+      settingsInDetail.value = false
+    } else {
+      settingsOpen.value = false
+      settingsInDetail.value = false
+    }
+    return
+  }
+  if (mobilePane.value === 'reading') {
+    stopTts()
+    mobilePane.value = 'flow'
+    return
+  }
+  if (mobilePane.value === 'flow') {
+    mobilePane.value = 'feeds'
+  }
+}
+
+useNavigationStack(navigationDepth, handleSystemBackStep)
+
+watch(settingsOpen, (open) => {
+  if (!open) {
+    settingsInDetail.value = false
+  }
+})
 
 onMounted(async () => {
   registerNativeIconSync(async (icon) => {
@@ -78,6 +160,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  compactMedia?.removeEventListener('change', onCompactMediaChange)
   window.removeEventListener('keydown', onGlobalKeydown)
   registerNativeIconSync(null)
   stopTts()
@@ -263,6 +346,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     <!-- INLINE MD3 SETTINGS VIEW (Account switching lives exclusively here) -->
     <SettingsPage
       v-if="settingsOpen"
+      v-model:in-detail="settingsInDetail"
       @back="settingsOpen = false"
       @add-account="accountModalOpen = true"
     />

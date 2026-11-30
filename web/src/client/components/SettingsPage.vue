@@ -37,9 +37,19 @@ import {
 } from '../stores/client'
 import { applyBionicReading } from '../utils/reading'
 
+const props = withDefaults(
+  defineProps<{
+    inDetail?: boolean
+  }>(),
+  {
+    inDetail: false,
+  },
+)
+
 const emit = defineEmits<{
   back: []
   addAccount: []
+  'update:inDetail': [value: boolean]
 }>()
 
 const { t, locale } = useI18n()
@@ -53,7 +63,10 @@ type SettingsSection = 'accounts' | 'color' | 'reading' | 'language'
 // On desktop (lg+), activeSection is always rendered in the detail pane.
 // On mobile (< lg), mobileInDetail controls whether we show the group list or sub-page.
 const activeSection = ref<SettingsSection>('accounts')
-const mobileInDetail = ref(false)
+const mobileInDetail = computed({
+  get: () => props.inDetail,
+  set: (v: boolean) => emit('update:inDetail', v),
+})
 
 const sections = computed(() => [
   {

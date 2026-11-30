@@ -141,13 +141,41 @@ def patch_main_activity(main_dir: pathlib.Path) -> None:
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import java.io.File
 
 class MainActivity : TauriActivity() {{
+    private var activeWebView: WebView? = null
+    private val webBackCallback = object : OnBackPressedCallback(false) {{
+        override fun handleOnBackPressed() {{
+            val wv = activeWebView
+            if (wv != null && wv.canGoBack()) {{
+                wv.goBack()
+            }} else {{
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }}
+        }}
+    }}
+
     override fun onCreate(savedInstanceState: Bundle?) {{
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, webBackCallback)
+    }}
+
+    override fun onWebViewCreate(webView: WebView) {{
+        super.onWebViewCreate(webView)
+        activeWebView = webView
+        webBackCallback.isEnabled = webView.canGoBack()
+    }}
+
+    override fun onWebViewHistoryChanged(webView: WebView) {{
+        super.onWebViewHistoryChanged(webView)
+        activeWebView = webView
+        webBackCallback.isEnabled = webView.canGoBack()
     }}
 
     override fun onStop() {{
