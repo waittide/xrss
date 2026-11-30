@@ -9,6 +9,7 @@
 - **多用户与权限管理**：Argon2id 密码哈希、JWT Web 会话、API Key 管理与管理员控制台。
 - **全格式订阅与智能抓取**：支持 RSS 2.0 / Atom 1.0 / JSON Feed 1.0 & 1.1、HTML 网站自动探测订阅源、ETag / Last-Modified 条件抓取、后台定时轮询与指数退避、OPML 2.0 导入导出。
 - **正文抓取与规则引擎**：支持自定义 CSS 选择器 (`scraper_rules`) 与启发式 Readability 全文提取、`blocklist_rules` / `keeplist_rules` 正则过滤、`rewrite_rules`（`add_image_title`、`add_dynamic_image`、`nl2br`、`convert_text_link`、`remove(...)`、`replace(...)`）与 HMAC-SHA256 签名媒体代理。
+- **JS 插件路由引擎（类 RSSHub）**：内置受限 QuickJS 沙箱，支持从 [xrss-source](https://github.com/waittide/xrss-source) 或多个自定义插件市场订阅与 SHA-256 校验安装，将不支持 RSS 的网站解析为 `/hub/<plugin>/<route>`（RSS 2.0 / Atom / JSON Feed）及原生 `xrss-plugin://` 订阅源。
 - **开放同步协议**：
   - **Miniflux REST API v1**：`/v1/*`（`X-Auth-Token` / HTTP Basic Auth）
   - **Fever API**：`/fever/`（`MD5(username:password)`）
@@ -39,6 +40,27 @@ xrss/
 ```
 
 ## 快速开始
+
+### Docker 部署（推荐）
+
+镜像已发布至 GitHub Container Registry（支持 `linux/amd64` 与 `linux/arm64`，内置 SQLite / PostgreSQL / MySQL 支持）：
+
+```bash
+docker compose up -d
+```
+
+或直接运行：
+
+```bash
+docker run -d \
+  --name xrss \
+  --restart unless-stopped \
+  -p 8092:8092 \
+  -v ./data:/data \
+  ghcr.io/waittide/xrss:latest
+```
+
+### 从源码运行
 
 ```bash
 # 1. 安装前端依赖并构建 Server 与 Client 双入口产物
