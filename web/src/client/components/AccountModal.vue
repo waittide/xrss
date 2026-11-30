@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { MdButton, MdChip, MdDialog, MdSwitch, MdTextField } from '@/components/ui'
+import { MdButton, MdDialog, MdSelect, MdSwitch, MdTextField } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type AccountKind } from '../api'
 import { useClientStore } from '../stores/client'
@@ -86,16 +86,12 @@ async function handleSave(): Promise<void> {
 <template>
   <MdDialog :open="open" title="添加同步账户 / Add Account" @close="emit('close')">
     <div class="flex flex-col gap-3.5">
-      <div class="flex flex-wrap gap-2">
-        <MdChip
-          v-for="item in kinds"
-          :key="item.id"
-          :selected="kind === item.id"
-          @click="kind = item.id"
-        >
-          {{ item.label }}
-        </MdChip>
-      </div>
+      <MdSelect
+        :model-value="kind"
+        label="账户类型 / Account Type"
+        :options="kinds.map((item) => ({ value: item.id, label: item.label }))"
+        @update:model-value="(v) => (kind = v as AccountKind)"
+      />
 
       <MdTextField v-model="name" label="账户名称 / Display Name" placeholder="My XRSS Server" />
       <MdTextField

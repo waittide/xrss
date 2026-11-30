@@ -23,12 +23,12 @@ import {
   LuVolumeX,
   LuX,
 } from 'vue-icons-plus/lu'
-import { MdButton, MdConfirmHost, MdEmptyState, MdIconButton, MdSelect, MdSnackbarHost } from '@/components/ui'
+import { MdConfirmHost, MdEmptyState, MdIconButton, MdSnackbarHost } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useThemeStore } from '@/stores/theme'
 import type { ClientEntryDto } from './api'
 import AccountModal from './components/AccountModal.vue'
-import SettingsDialog from './components/SettingsDialog.vue'
+import SettingsPage from './components/SettingsPage.vue'
 import SubscribeModal from './components/SubscribeModal.vue'
 import TypographyDialog from './components/TypographyDialog.vue'
 import { useClientStore, type FlowFilter } from './stores/client'
@@ -122,6 +122,7 @@ function toggleCategoryCollapse(catId: string): void {
 }
 
 async function selectScope(opts: { categoryId?: string | null; feedId?: string | null }): Promise<void> {
+  settingsOpen.value = false
   client.selectedCategoryId = opts.categoryId ?? null
   client.selectedFeedId = opts.feedId ?? null
   mobilePane.value = 'flow'
@@ -243,59 +244,47 @@ function formatDate(iso: string): string {
 
 <template>
   <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-none">
-    <!-- COLUMN 1: Feeds & Multi-Account Sidebar (ReadYou FeedsPage) -->
+    <!-- COLUMN 1: Feeds Sidebar (ReadYou FeedsPage) -->
     <aside
       class="flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-68 lg:w-72 shrink-0 bg-surface-container border-r border-outline-variant/40 overflow-hidden"
-      :class="mobilePane === 'feeds' ? 'flex' : 'hidden sm:flex'"
+      :class="!settingsOpen && mobilePane === 'feeds' ? 'flex' : 'hidden sm:flex'"
     >
-      <!-- Account Header -->
-      <div class="flex items-center justify-between gap-2 px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2">
-        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+      <!-- Sidebar Header -->
+      <div class="flex items-center justify-between gap-2 px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2.5 border-b border-outline-variant/30 mb-2">
+        <div class="flex items-center gap-2.5 min-w-0">
           <div
             class="size-9 rounded-corner-lg bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-elevation-1"
           >
             <LuRss class="size-4.5" />
           </div>
-          <MdSelect
-            :model-value="client.activeAccountId"
-            variant="pill"
-            class="flex-1 min-w-0"
-            :options="client.accounts.map((acc) => ({ value: acc.id, label: `${acc.name} (${acc.kind})` }))"
-            @update:model-value="client.selectAccount"
-          />
+          <span class="text-title-medium font-semibold text-on-surface tracking-tight truncate">
+            XRSS
+          </span>
         </div>
 
-        <div class="flex items-center shrink-0">
-          <MdIconButton title="添加同步账户" @click="accountModalOpen = true">
+        <div class="flex items-center gap-0.5 shrink-0">
+          <MdIconButton
+            title="刷新订阅"
+            :disabled="client.refreshing"
+            @click="handleRefresh"
+          >
+            <LuRefreshCw class="size-4.5" :class="client.refreshing ? 'animate-spin' : ''" />
+          </MdIconButton>
+          <MdIconButton
+            v-if="client.activeAccount?.kind !== 'fever'"
+            title="添加订阅"
+            @click="subscribeModalOpen = true"
+          >
             <LuPlus class="size-4.5" />
           </MdIconButton>
-          <MdIconButton title="设置与外观" @click="settingsOpen = true">
+          <MdIconButton
+            title="设置"
+            :active="settingsOpen"
+            @click="settingsOpen = !settingsOpen"
+          >
             <LuSettings class="size-4.5" />
           </MdIconButton>
         </div>
-      </div>
-
-      <!-- Quick Actions -->
-      <div class="flex items-center gap-2 px-3.5 py-2">
-        <MdButton
-          variant="tonal"
-          size="sm"
-          class="flex-1"
-          :loading="client.refreshing"
-          @click="handleRefresh"
-        >
-          <LuRefreshCw class="size-3.5" />
-          <span>同步刷新</span>
-        </MdButton>
-        <MdButton
-          v-if="client.activeAccount?.kind !== 'fever'"
-          size="sm"
-          class="flex-1"
-          @click="subscribeModalOpen = true"
-        >
-          <LuPlus class="size-3.5" />
-          <span>订阅</span>
-        </MdButton>
       </div>
 
       <!-- All Feeds Entry -->
@@ -390,8 +379,16 @@ function formatDate(iso: string): string {
       </div>
     </aside>
 
+    <!-- FULL-PAGE SETTINGS VIEW -->
+    <SettingsPage
+      v-if="settingsOpen"
+      @back="settingsOpen = false"
+      @add-account="accountModalOpen = true"
+    />
+
     <!-- COLUMN 2: Flow Article Stream (ReadYou FlowPage) -->
     <section
+      v-if="!settingsOpen"
       class="flex-1 min-h-0 flex-col w-full lg:w-[390px] xl:w-[420px] lg:flex-none shrink-0 bg-surface-container-low border-r border-outline-variant/40 overflow-hidden"
       :class="[
         mobilePane === 'flow' ? 'flex' : 'hidden',
@@ -544,6 +541,7 @@ function formatDate(iso: string): string {
 
     <!-- COLUMN 3: Reading Pane (ReadYou ReadingPage) -->
     <main
+      v-if="!settingsOpen"
       class="flex-1 min-w-0 min-h-0 flex-col bg-surface overflow-hidden select-text"
       :class="[
         mobilePane === 'reading' ? 'flex' : 'hidden',
@@ -678,18 +676,21 @@ function formatDate(iso: string): string {
 
     <!-- Compact Mobile Bottom Bar -->
     <nav
-      v-if="mobilePane !== 'reading'"
+      v-if="settingsOpen || mobilePane !== 'reading'"
       class="shrink-0 flex sm:hidden items-center justify-around bg-surface-container border-t border-outline-variant/40 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
     >
       <button
         type="button"
         class="flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer"
-        :class="mobilePane === 'feeds' ? 'text-on-surface' : 'text-on-surface-variant'"
-        @click="mobilePane = 'feeds'"
+        :class="!settingsOpen && mobilePane === 'feeds' ? 'text-on-surface' : 'text-on-surface-variant'"
+        @click="
+          settingsOpen = false;
+          mobilePane = 'feeds'
+        "
       >
         <span
           class="px-5 py-1 rounded-corner-full"
-          :class="mobilePane === 'feeds' ? 'bg-secondary-container text-on-secondary-container' : ''"
+          :class="!settingsOpen && mobilePane === 'feeds' ? 'bg-secondary-container text-on-secondary-container' : ''"
         >
           <LuRss class="size-5" />
         </span>
@@ -698,12 +699,15 @@ function formatDate(iso: string): string {
       <button
         type="button"
         class="flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer"
-        :class="mobilePane === 'flow' ? 'text-on-surface' : 'text-on-surface-variant'"
-        @click="mobilePane = 'flow'"
+        :class="!settingsOpen && mobilePane === 'flow' ? 'text-on-surface' : 'text-on-surface-variant'"
+        @click="
+          settingsOpen = false;
+          mobilePane = 'flow'
+        "
       >
         <span
           class="px-5 py-1 rounded-corner-full"
-          :class="mobilePane === 'flow' ? 'bg-secondary-container text-on-secondary-container' : ''"
+          :class="!settingsOpen && mobilePane === 'flow' ? 'bg-secondary-container text-on-secondary-container' : ''"
         >
           <LuInbox class="size-5" />
         </span>
@@ -711,10 +715,14 @@ function formatDate(iso: string): string {
       </button>
       <button
         type="button"
-        class="flex flex-col items-center gap-0.5 flex-1 py-1 text-on-surface-variant cursor-pointer"
+        class="flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer"
+        :class="settingsOpen ? 'text-on-surface' : 'text-on-surface-variant'"
         @click="settingsOpen = true"
       >
-        <span class="px-5 py-1 rounded-corner-full">
+        <span
+          class="px-5 py-1 rounded-corner-full"
+          :class="settingsOpen ? 'bg-secondary-container text-on-secondary-container' : ''"
+        >
           <LuSettings class="size-5" />
         </span>
         <span class="text-label-small">设置</span>
@@ -748,14 +756,6 @@ function formatDate(iso: string): string {
     <AccountModal :open="accountModalOpen" @close="accountModalOpen = false" />
     <SubscribeModal :open="subscribeModalOpen" @close="subscribeModalOpen = false" />
     <TypographyDialog :open="typographyOpen" @close="typographyOpen = false" />
-    <SettingsDialog
-      :open="settingsOpen"
-      @close="settingsOpen = false"
-      @add-account="
-        settingsOpen = false;
-        accountModalOpen = true
-      "
-    />
     <MdSnackbarHost />
     <MdConfirmHost />
   </div>
