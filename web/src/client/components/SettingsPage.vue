@@ -10,6 +10,7 @@ import {
   LuPlus,
   LuTrash2,
   LuType,
+  LuUpload,
   LuUser,
 } from 'vue-icons-plus/lu'
 import {
@@ -25,6 +26,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { SEED_PRESETS, useThemeStore } from '@/stores/theme'
 import { APP_ICON_PRESETS } from '@/theme/appIcons'
+import { uploadedFonts } from '@/theme/customFonts'
 import type { ThemeMode } from '@/theme/md3'
 import { clientApi, type PublicAccountDto } from '../api'
 import {
@@ -99,6 +101,8 @@ const activeSectionMeta = computed(
   () => sections.value.find((s) => s.id === activeSection.value) ?? sections.value[0]!,
 )
 
+const uploadingFont = ref(false)
+
 const modeOptions = computed(() => [
   { value: 'system', label: t('settings.modeSystem') },
   { value: 'light', label: t('settings.modeLight') },
@@ -162,6 +166,50 @@ function onLocaleChange(val: string): void {
   if (val === 'zh-CN' || val === 'en-US') {
     locale.value = val
     theme.setLanguage(val)
+  }
+}
+
+function onSelectAppIcon(id: string): void {
+  theme.setAppIcon(id)
+  snackbar.show('图标已保存，返回桌面后生效')
+}
+
+async function onFontFileSelected(ev: Event): Promise<void> {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  uploadingFont.value = true
+  try {
+    const added = await client.uploadCustomFont(file)
+    theme.setUiFont(`font:${added.id}`)
+    snackbar.show(t('settings.fontUploaded'))
+  } catch (err) {
+    snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    uploadingFont.value = false
+  }
+}
+
+async function handleDeleteFont(id: string, name: string): Promise<void> {
+  const ok = await confirm.ask({
+    title: t('common.delete'),
+    message: `确定删除字体「${name}」吗？`,
+    confirmText: t('common.delete'),
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await client.deleteCustomFont(id)
+    if (theme.uiFont === `font:${id}`) {
+      theme.setUiFont('')
+    }
+    if (client.readerPrefs.fontFamily === `font:${id}`) {
+      client.readerPrefs.fontFamily = 'sans'
+    }
+    snackbar.show(t('common.deleted'))
+  } catch (err) {
+    snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   }
 }
 
@@ -364,6 +412,55 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               />
             </MdCard>
 
+            <!-- Local Custom Fonts Import -->
+            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <h3 class="text-title-medium text-on-surface">{{ t('settings.customFonts') }}</h3>
+                  <p class="text-body-small text-on-surface-variant mt-0.5">
+                    支持导入 TTF、OTF、WOFF、WOFF2 字体，用于界面与正文排版
+                  </p>
+                </div>
+                <label
+                  class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-large font-medium cursor-pointer shrink-0 hover:brightness-95 transition"
+                  :class="uploadingFont ? 'opacity-60 pointer-events-none' : ''"
+                >
+                  <LuUpload class="size-4" />
+                  <span>{{ uploadingFont ? t('common.loading') : t('settings.uploadFont') }}</span>
+                  <input
+                    type="file"
+                    accept=".ttf,.otf,.woff,.woff2,*/*"
+                    class="hidden"
+                    :disabled="uploadingFont"
+                    @change="onFontFileSelected"
+                  />
+                </label>
+              </div>
+
+              <div v-if="uploadedFonts.length > 0" class="flex flex-col gap-2 pt-1">
+                <div
+                  v-for="f in uploadedFonts"
+                  :key="f.id"
+                  class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[14px] bg-surface-container-low border border-outline-variant/35"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="text-body-medium font-medium text-on-surface truncate">
+                      {{ f.name }}
+                    </div>
+                    <div class="text-label-small text-on-surface-variant truncate">
+                      {{ f.format.toUpperCase() }} · {{ Math.max(1, Math.round(f.size_bytes / 1024)) }} KB
+                    </div>
+                  </div>
+                  <MdIconButton
+                    :title="t('common.delete')"
+                    @click="handleDeleteFont(f.id, f.name)"
+                  >
+                    <LuTrash2 class="size-4 text-error" />
+                  </MdIconButton>
+                </div>
+              </div>
+            </MdCard>
+
             <!-- App Icon Switcher -->
             <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-3.5">
               <h3 class="text-title-medium text-on-surface">{{ t('settings.appIcon') }}</h3>
@@ -378,7 +475,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                       ? 'bg-secondary-container/75 border-primary text-on-secondary-container'
                       : 'bg-surface-container-low border-outline-variant/40 text-on-surface hover:bg-surface-container-high'
                   "
-                  @click="theme.setAppIcon(preset.id)"
+                  @click="onSelectAppIcon(preset.id)"
                 >
                   <img
                     :src="preset.src"

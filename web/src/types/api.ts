@@ -24,7 +24,8 @@ export interface CustomFontDto {
   file_name: string
   format: 'ttf' | 'otf' | 'woff' | 'woff2'
   size_bytes: number
-  created_at: string
+  created_at?: string
+  url?: string
 }
 
 export interface UserDto {

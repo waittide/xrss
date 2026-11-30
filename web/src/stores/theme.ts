@@ -6,7 +6,12 @@ import {
   normalizeAppIcon,
   type AppIconId,
 } from '@/theme/appIcons'
-import { resolveUiFontStack, uploadedFonts } from '@/theme/customFonts'
+import {
+  activateSystemFontStyle,
+  clientSystemFonts,
+  resolveUiFontStack,
+  uploadedFonts,
+} from '@/theme/customFonts'
 import {
   applyMd3Theme,
   DEFAULT_SEED_COLOR,
@@ -27,7 +32,7 @@ export const SEED_PRESETS = [
 
 const STORAGE_KEY = 'xrss.preferences'
 
-interface StoredThemePrefs {
+export interface StoredThemePrefs {
   theme_mode?: ThemeMode
   theme_seed?: string
   amoled_dark?: boolean
@@ -38,10 +43,18 @@ interface StoredThemePrefs {
 }
 
 type NativeIconSyncFn = (icon: AppIconId) => Promise<void> | void
+type NativePrefsSyncFn = (patch: Partial<StoredThemePrefs>) => Promise<void> | void
+
 let nativeIconSync: NativeIconSyncFn | null = null
+let nativePrefsSync: NativePrefsSyncFn | null = null
+let hydrating = false
 
 export function registerNativeIconSync(fn: NativeIconSyncFn | null): void {
   nativeIconSync = fn
+}
+
+export function registerNativePrefsSync(fn: NativePrefsSyncFn | null): void {
+  nativePrefsSync = fn
 }
 
 function readStored(): StoredThemePrefs {
@@ -58,6 +71,9 @@ function writeStored(patch: StoredThemePrefs): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...current, ...patch }))
   } catch {
     // ignore
+  }
+  if (!hydrating && nativePrefsSync) {
+    void Promise.resolve(nativePrefsSync(patch)).catch(() => {})
   }
 }
 
@@ -95,6 +111,7 @@ export const useThemeStore = defineStore('theme', () => {
 
   function applyUiFontNow(): void {
     if (typeof document === 'undefined') return
+    activateSystemFontStyle(uiFont.value)
     const stack = resolveUiFontStack(uiFont.value)
     if (stack) {
       document.documentElement.style.setProperty('--font-sans', stack)
@@ -126,7 +143,7 @@ export const useThemeStore = defineStore('theme', () => {
   )
 
   watch(
-    [uiFont, uploadedFonts],
+    [uiFont, uploadedFonts, clientSystemFonts],
     () => {
       applyUiFontNow()
       writeStored({ ui_font: uiFont.value })
@@ -137,6 +154,53 @@ export const useThemeStore = defineStore('theme', () => {
   watch(showNavLabels, (next) => {
     writeStored({ show_nav_labels: next })
   })
+
+  function hydratePreferences(prefs: Partial<StoredThemePrefs>): void {
+    hydrating = true
+    try {
+      if (prefs.theme_mode !== undefined) {
+        mode.value = normalizeThemeMode(prefs.theme_mode)
+      }
+      if (prefs.theme_seed !== undefined) {
+        seed.value = resolveSeedColor(prefs.theme_seed) ?? DEFAULT_SEED_COLOR
+      }
+      if (typeof prefs.amoled_dark === 'boolean') {
+        amoledDark.value = prefs.amoled_dark
+      }
+      if (prefs.app_icon !== undefined) {
+        appIcon.value = normalizeAppIcon(prefs.app_icon)
+      }
+      if (typeof prefs.ui_font === 'string') {
+        uiFont.value = prefs.ui_font.trim()
+      }
+      if (typeof prefs.show_nav_labels === 'boolean') {
+        showNavLabels.value = prefs.show_nav_labels
+      }
+      applyThemeNow()
+      applyDocumentFavicon(appIcon.value)
+      applyUiFontNow()
+      try {
+        const current = readStored()
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            ...current,
+            theme_mode: mode.value,
+            theme_seed: seed.value,
+            amoled_dark: amoledDark.value,
+            app_icon: appIcon.value,
+            ui_font: uiFont.value,
+            show_nav_labels: showNavLabels.value,
+            ...(typeof prefs.language === 'string' ? { language: prefs.language } : {}),
+          }),
+        )
+      } catch {
+        // ignore
+      }
+    } finally {
+      hydrating = false
+    }
+  }
 
   function setMode(next: ThemeMode): void {
     mode.value = normalizeThemeMode(next)
@@ -179,6 +243,7 @@ export const useThemeStore = defineStore('theme', () => {
     uiFont,
     showNavLabels,
     isDark,
+    hydratePreferences,
     setMode,
     setSeed,
     setAmoledDark,

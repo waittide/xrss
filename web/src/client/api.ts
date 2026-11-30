@@ -1,3 +1,6 @@
+import type { ClientSystemFontDto } from '@/theme/customFonts'
+import type { CustomFontDto } from '@/types/api'
+
 export type AccountKind = 'local' | 'miniflux' | 'fever' | 'google_reader'
 
 export interface PublicAccountDto {
@@ -165,7 +168,47 @@ async function clientFetch<T>(
 }
 
 export const clientApi = {
-  listSystemFonts: () => clientFetch<{ fonts: string[] }>('/_app/api/system-fonts'),
+  getPreferences: () => clientFetch<Record<string, unknown>>('/_app/api/preferences'),
+  putPreferences: (patch: Record<string, unknown>) =>
+    clientFetch<Record<string, unknown>>('/_app/api/preferences', {
+      method: 'PUT',
+      body: patch,
+    }),
+  listSystemFonts: () =>
+    clientFetch<{ fonts: string[]; entries?: ClientSystemFontDto[] }>('/_app/api/system-fonts'),
+  listCustomFonts: () => clientFetch<{ fonts: CustomFontDto[] }>('/_app/api/custom-fonts'),
+  uploadCustomFont: async (file: File, customName?: string): Promise<CustomFontDto> => {
+    const form = new FormData()
+    form.append('file', file)
+    if (customName && customName.trim()) {
+      form.append('name', customName.trim())
+    }
+    const headers: Record<string, string> = {}
+    const token = getLaunchToken()
+    if (token) {
+      headers['X-Xrss-Launch-Token'] = token
+    }
+    const res = await fetch('/_app/api/custom-fonts', {
+      method: 'POST',
+      headers,
+      body: form,
+    })
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try {
+        const data = (await res.json()) as { error_message?: string }
+        if (data.error_message) msg = data.error_message
+      } catch {
+        // ignore
+      }
+      throw new Error(msg)
+    }
+    return (await res.json()) as CustomFontDto
+  },
+  deleteCustomFont: (id: string) =>
+    clientFetch<void>(`/_app/api/custom-fonts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   getAppIcon: () => clientFetch<{ icon: string; supported: string[] }>('/_app/api/app-icon'),
   setAppIcon: (icon: string) =>
     clientFetch<{ icon: string }>('/_app/api/app-icon', {

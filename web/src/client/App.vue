@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { LuInbox, LuRss, LuSettings, LuX } from 'vue-icons-plus/lu'
 import { MdConfirmHost, MdSnackbarHost } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
-import { registerNativeIconSync, useThemeStore } from '@/stores/theme'
+import {
+  registerNativeIconSync,
+  registerNativePrefsSync,
+  useThemeStore,
+  type StoredThemePrefs,
+} from '@/stores/theme'
 import {
   clientApi,
   type ClientCategoryDto,
@@ -23,6 +29,7 @@ import { useNavigationStack } from './composables/useNavigationStack'
 import { useClientStore, type FlowFilter } from './stores/client'
 import { htmlToPlainText } from './utils/reading'
 
+const { locale } = useI18n()
 const theme = useThemeStore()
 const client = useClientStore()
 const snackbar = useSnackbarStore()
@@ -120,29 +127,60 @@ watch(settingsOpen, (open) => {
 })
 
 onMounted(async () => {
-  registerNativeIconSync(async (icon) => {
-    await clientApi.setAppIcon(icon)
-  })
   window.addEventListener('keydown', onGlobalKeydown)
   try {
-    await client.init()
-    const nativeIcon = await clientApi.getAppIcon().catch(() => null)
-    if (nativeIcon?.icon && nativeIcon.icon !== theme.appIcon) {
-      let hasLocalPref = false
-      try {
-        const raw = JSON.parse(localStorage.getItem('xrss.preferences') || '{}') as {
-          app_icon?: string
+    const [diskPrefs, nativeIcon] = await Promise.all([
+      clientApi.getPreferences().catch(() => null),
+      clientApi.getAppIcon().catch(() => null),
+      client.loadSystemFonts(),
+      client.loadCustomFonts(),
+    ])
+
+    const mergedTheme: Partial<StoredThemePrefs> = {}
+    if (diskPrefs && typeof diskPrefs === 'object') {
+      if (typeof diskPrefs.theme_mode === 'string') {
+        mergedTheme.theme_mode = diskPrefs.theme_mode as StoredThemePrefs['theme_mode']
+      }
+      if (typeof diskPrefs.theme_seed === 'string') {
+        mergedTheme.theme_seed = diskPrefs.theme_seed
+      }
+      if (typeof diskPrefs.amoled_dark === 'boolean') {
+        mergedTheme.amoled_dark = diskPrefs.amoled_dark
+      }
+      if (typeof diskPrefs.ui_font === 'string') {
+        mergedTheme.ui_font = diskPrefs.ui_font
+      }
+      if (typeof diskPrefs.show_nav_labels === 'boolean') {
+        mergedTheme.show_nav_labels = diskPrefs.show_nav_labels
+      }
+      if (typeof diskPrefs.language === 'string') {
+        mergedTheme.language = diskPrefs.language
+        if (diskPrefs.language === 'zh-CN' || diskPrefs.language === 'en-US') {
+          locale.value = diskPrefs.language
         }
-        hasLocalPref = Boolean(raw.app_icon)
-      } catch {
-        hasLocalPref = false
       }
-      if (hasLocalPref) {
-        void clientApi.setAppIcon(theme.appIcon).catch(() => {})
-      } else {
-        theme.setAppIcon(nativeIcon.icon, false)
-      }
+      client.hydrateClientPreferences(diskPrefs)
     }
+
+    if (nativeIcon?.icon) {
+      mergedTheme.app_icon = nativeIcon.icon as StoredThemePrefs['app_icon']
+    } else if (diskPrefs && typeof diskPrefs.app_icon === 'string') {
+      mergedTheme.app_icon = diskPrefs.app_icon as StoredThemePrefs['app_icon']
+    }
+
+    if (Object.keys(mergedTheme).length > 0) {
+      theme.hydratePreferences(mergedTheme)
+    }
+
+    registerNativeIconSync(async (icon) => {
+      await clientApi.setAppIcon(icon)
+    })
+    registerNativePrefsSync(async (patch) => {
+      await clientApi.putPreferences(patch as Record<string, unknown>)
+    })
+    client.enableNativePrefsSync()
+
+    await client.init()
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   }
@@ -163,6 +201,7 @@ onBeforeUnmount(() => {
   compactMedia?.removeEventListener('change', onCompactMediaChange)
   window.removeEventListener('keydown', onGlobalKeydown)
   registerNativeIconSync(null)
+  registerNativePrefsSync(null)
   stopTts()
 })
 

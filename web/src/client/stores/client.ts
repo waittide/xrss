@@ -1,6 +1,17 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import {
+  activateSystemFontStyle,
+  clientSystemFonts,
+  findClientSystemFont,
+  setClientCustomFonts,
+  setClientSystemFonts,
+  systemFontFamilyName,
+  uploadedFontFamilyName,
+  uploadedFonts,
+} from '@/theme/customFonts'
+import type { CustomFontDto } from '@/types/api'
+import {
   clientApi,
   type ClientEntryDto,
   type ClientSidebarDto,
@@ -11,27 +22,48 @@ export type FlowFilter = 'starred' | 'unread' | 'all'
 export type ReaderFontFamily = string
 export type ReaderWidth = 'narrow' | 'normal' | 'wide'
 
-export function resolveReaderFontFamily(fontFamily: string): string {
-  if (!fontFamily || fontFamily === 'sans') {
+export function resolveReaderFontFamily(fontFamily: string, activate = true): string {
+  const raw = typeof fontFamily === 'string' ? fontFamily.trim() : ''
+  if (!raw || raw === 'sans') {
     return 'var(--font-sans)'
   }
-  if (fontFamily === 'serif') {
+  if (raw === 'serif') {
     return 'Georgia, "Noto Serif SC", "Songti SC", serif'
   }
-  if (fontFamily === 'mono') {
+  if (raw === 'mono') {
     return '"JetBrains Mono", ui-monospace, monospace'
   }
-  const escaped = fontFamily.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  if (raw.startsWith('font:')) {
+    const id = raw.slice(5).trim()
+    if (!id) return 'var(--font-sans)'
+    return `"${uploadedFontFamilyName(id)}", var(--font-sans)`
+  }
+  const escaped = raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  const sys = findClientSystemFont(raw)
+  if (sys && activate) {
+    activateSystemFontStyle(raw)
+    return `"${systemFontFamilyName(sys.id)}", "${escaped}", var(--font-sans)`
+  }
   return `"${escaped}", var(--font-sans)`
 }
 
 export function buildReaderFontOptions(systemFonts: string[], current?: string) {
-  const presets = [
-    { value: 'sans', label: '无衬线', badge: '默认', previewFont: resolveReaderFontFamily('sans') },
-    { value: 'serif', label: '衬线', badge: '预设', previewFont: resolveReaderFontFamily('serif') },
-    { value: 'mono', label: '等宽', badge: '预设', previewFont: resolveReaderFontFamily('mono') },
+  const presets: { value: string; label: string; badge?: string; previewFont?: string }[] = [
+    { value: 'sans', label: '无衬线', badge: '默认', previewFont: resolveReaderFontFamily('sans', false) },
+    { value: 'serif', label: '衬线', badge: '预设', previewFont: resolveReaderFontFamily('serif', false) },
+    { value: 'mono', label: '等宽', badge: '预设', previewFont: resolveReaderFontFamily('mono', false) },
   ]
   const seen = new Set(['sans', 'serif', 'mono'])
+  const custom = uploadedFonts.value.map((f) => {
+    const val = `font:${f.id}`
+    seen.add(val)
+    return {
+      value: val,
+      label: f.name,
+      badge: f.format.toUpperCase(),
+      previewFont: resolveReaderFontFamily(val, false),
+    }
+  })
   const extras = systemFonts
     .filter((f) => f && !seen.has(f))
     .map((f) => {
@@ -39,26 +71,34 @@ export function buildReaderFontOptions(systemFonts: string[], current?: string) 
       return {
         value: f,
         label: f,
-        previewFont: resolveReaderFontFamily(f),
       }
     })
   if (current && !seen.has(current)) {
     extras.unshift({
       value: current,
       label: current,
-      previewFont: resolveReaderFontFamily(current),
     })
   }
-  return [...presets, ...extras]
+  return [...presets, ...custom, ...extras]
 }
 
 export function buildUiFontOptions(systemFonts: string[], current?: string) {
-  const presets = [
-    { value: '', label: '系统默认', badge: '默认', previewFont: undefined as string | undefined },
-    { value: 'serif', label: '衬线', badge: '预设', previewFont: resolveReaderFontFamily('serif') },
-    { value: 'mono', label: '等宽', badge: '预设', previewFont: resolveReaderFontFamily('mono') },
+  const presets: { value: string; label: string; badge?: string; previewFont?: string }[] = [
+    { value: '', label: '系统默认', badge: '默认', previewFont: undefined },
+    { value: 'serif', label: '衬线', badge: '预设', previewFont: resolveReaderFontFamily('serif', false) },
+    { value: 'mono', label: '等宽', badge: '预设', previewFont: resolveReaderFontFamily('mono', false) },
   ]
   const seen = new Set(['', 'serif', 'mono'])
+  const custom = uploadedFonts.value.map((f) => {
+    const val = `font:${f.id}`
+    seen.add(val)
+    return {
+      value: val,
+      label: f.name,
+      badge: f.format.toUpperCase(),
+      previewFont: resolveReaderFontFamily(val, false),
+    }
+  })
   const extras = systemFonts
     .filter((f) => f && !seen.has(f))
     .map((f) => {
@@ -66,17 +106,15 @@ export function buildUiFontOptions(systemFonts: string[], current?: string) {
       return {
         value: f,
         label: f,
-        previewFont: resolveReaderFontFamily(f),
       }
     })
   if (current && !seen.has(current)) {
     extras.unshift({
       value: current,
       label: current,
-      previewFont: resolveReaderFontFamily(current),
     })
   }
-  return [...presets, ...extras]
+  return [...presets, ...custom, ...extras]
 }
 
 export interface ReaderPrefs {
@@ -139,6 +177,8 @@ export const useClientStore = defineStore('xrss-client', () => {
   const fetchingContent = ref(false)
 
   const readerPrefs = ref<ReaderPrefs>(loadReaderPrefs())
+  let nativePrefsEnabled = false
+  let hydratingPrefs = false
 
   watch(
     readerPrefs,
@@ -148,9 +188,52 @@ export const useClientStore = defineStore('xrss-client', () => {
       } catch {
         // ignore
       }
+      if (nativePrefsEnabled && !hydratingPrefs) {
+        void clientApi.putPreferences({ reader_prefs: val }).catch(() => {})
+      }
     },
     { deep: true },
   )
+
+  watch(
+    [() => readerPrefs.value.fontFamily, clientSystemFonts],
+    () => {
+      activateSystemFontStyle(readerPrefs.value.fontFamily)
+    },
+    { immediate: true },
+  )
+
+  function hydrateClientPreferences(prefs: Record<string, unknown>): void {
+    hydratingPrefs = true
+    try {
+      if (typeof prefs.active_account_id === 'string' && prefs.active_account_id.trim()) {
+        activeAccountId.value = prefs.active_account_id.trim()
+        try {
+          localStorage.setItem(ACTIVE_ACC_KEY, activeAccountId.value)
+        } catch {
+          // ignore
+        }
+      }
+      if (prefs.reader_prefs && typeof prefs.reader_prefs === 'object') {
+        const merged: ReaderPrefs = {
+          ...DEFAULT_READER_PREFS,
+          ...(prefs.reader_prefs as Partial<ReaderPrefs>),
+        }
+        readerPrefs.value = merged
+        try {
+          localStorage.setItem(PREFS_KEY, JSON.stringify(merged))
+        } catch {
+          // ignore
+        }
+      }
+    } finally {
+      hydratingPrefs = false
+    }
+  }
+
+  function enableNativePrefsSync(): void {
+    nativePrefsEnabled = true
+  }
 
   const activeAccount = computed(
     () => accounts.value.find((a) => a.id === activeAccountId.value) ?? accounts.value[0] ?? null,
@@ -160,9 +243,30 @@ export const useClientStore = defineStore('xrss-client', () => {
     try {
       const res = await clientApi.listSystemFonts()
       systemFonts.value = Array.isArray(res.fonts) ? res.fonts : []
+      setClientSystemFonts(res.entries)
     } catch {
       // ignore if unavailable
     }
+  }
+
+  async function loadCustomFonts(): Promise<void> {
+    try {
+      const res = await clientApi.listCustomFonts()
+      setClientCustomFonts(res.fonts)
+    } catch {
+      // ignore if unavailable
+    }
+  }
+
+  async function uploadCustomFont(file: File, customName?: string): Promise<CustomFontDto> {
+    const added = await clientApi.uploadCustomFont(file, customName)
+    setClientCustomFonts([added, ...uploadedFonts.value.filter((f) => f.id !== added.id)])
+    return added
+  }
+
+  async function deleteCustomFont(fontId: string): Promise<void> {
+    await clientApi.deleteCustomFont(fontId)
+    setClientCustomFonts(uploadedFonts.value.filter((f) => f.id !== fontId))
   }
 
   async function init(): Promise<void> {
@@ -170,7 +274,6 @@ export const useClientStore = defineStore('xrss-client', () => {
     if (!accounts.value.some((a) => a.id === activeAccountId.value)) {
       activeAccountId.value = accounts.value[0]?.id ?? 'local'
     }
-    void loadSystemFonts()
     await Promise.all([loadSidebar(), loadEntries()])
   }
 
@@ -180,6 +283,9 @@ export const useClientStore = defineStore('xrss-client', () => {
       localStorage.setItem(ACTIVE_ACC_KEY, id)
     } catch {
       // ignore
+    }
+    if (nativePrefsEnabled) {
+      void clientApi.putPreferences({ active_account_id: id }).catch(() => {})
     }
     selectedCategoryId.value = null
     selectedFeedId.value = null
@@ -287,6 +393,11 @@ export const useClientStore = defineStore('xrss-client', () => {
     accounts,
     systemFonts,
     loadSystemFonts,
+    loadCustomFonts,
+    uploadCustomFont,
+    deleteCustomFont,
+    hydrateClientPreferences,
+    enableNativePrefsSync,
     activeAccountId,
     activeAccount,
     sidebar,

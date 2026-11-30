@@ -2,9 +2,18 @@ import { ref } from 'vue'
 import { apiRequest, getStoredToken } from '@/api/http'
 import type { CustomFontDto } from '@/types/api'
 
+export interface ClientSystemFontDto {
+  id: string
+  name: string
+  css_format: string
+  url: string
+}
+
 const STYLE_ELEMENT_ID = 'xrss-custom-fonts-style'
 
 export const uploadedFonts = ref<CustomFontDto[]>([])
+export const clientSystemFonts = ref<ClientSystemFontDto[]>([])
+const activeSystemFontNames = new Set<string>()
 const loadedServerFonts = ref(false)
 
 const DEFAULT_SANS_FALLBACK =
@@ -27,10 +36,40 @@ export function uploadedFontFamilyName(id: string): string {
   return `xrss-font-${id}`
 }
 
+export function systemFontFamilyName(id: string): string {
+  return `xrss-sys-${id}`
+}
+
+export function findClientSystemFont(name: string): ClientSystemFontDto | undefined {
+  const trimmed = name.trim()
+  if (!trimmed) return undefined
+  return clientSystemFonts.value.find((f) => f.name === trimmed)
+}
+
 export function syncCustomFontStyles(): void {
   if (typeof document === 'undefined') return
+  const rules: string[] = []
+
+  for (const f of uploadedFonts.value) {
+    const fam = uploadedFontFamilyName(f.id)
+    const fmt = formatCssToken(f.format)
+    const srcUrl = f.url || `/api/v1/fonts/${encodeURIComponent(f.id)}/file`
+    rules.push(
+      `@font-face { font-family: "${fam}"; src: url("${srcUrl}") format("${fmt}"); font-display: swap; }`,
+    )
+  }
+
+  for (const activeName of activeSystemFontNames) {
+    const sys = findClientSystemFont(activeName)
+    if (!sys) continue
+    const fam = systemFontFamilyName(sys.id)
+    rules.push(
+      `@font-face { font-family: "${fam}"; src: url("${sys.url}") format("${sys.css_format}"); font-display: swap; }`,
+    )
+  }
+
   let styleEl = document.getElementById(STYLE_ELEMENT_ID) as HTMLStyleElement | null
-  if (!uploadedFonts.value.length) {
+  if (!rules.length) {
     styleEl?.remove()
     return
   }
@@ -39,12 +78,37 @@ export function syncCustomFontStyles(): void {
     styleEl.id = STYLE_ELEMENT_ID
     document.head.appendChild(styleEl)
   }
-  const rules = uploadedFonts.value.map((f) => {
-    const fam = uploadedFontFamilyName(f.id)
-    const fmt = formatCssToken(f.format)
-    return `@font-face { font-family: "${fam}"; src: url("/api/v1/fonts/${encodeURIComponent(f.id)}/file") format("${fmt}"); font-display: swap; }`
-  })
   styleEl.textContent = rules.join('\n')
+}
+
+export function setClientSystemFonts(entries?: readonly ClientSystemFontDto[] | null): void {
+  clientSystemFonts.value = Array.isArray(entries) ? [...entries] : []
+  syncCustomFontStyles()
+}
+
+export function setClientCustomFonts(fonts?: readonly CustomFontDto[] | null): void {
+  uploadedFonts.value = Array.isArray(fonts) ? [...fonts] : []
+  syncCustomFontStyles()
+}
+
+export function activateSystemFontStyle(name: string | null | undefined): void {
+  const trimmed = typeof name === 'string' ? name.trim() : ''
+  if (
+    !trimmed ||
+    trimmed === 'default' ||
+    trimmed === 'sans' ||
+    trimmed === 'serif' ||
+    trimmed === 'mono' ||
+    trimmed.startsWith('font:')
+  ) {
+    return
+  }
+  if (!activeSystemFontNames.has(trimmed)) {
+    activeSystemFontNames.add(trimmed)
+    syncCustomFontStyles()
+  } else if (findClientSystemFont(trimmed)) {
+    syncCustomFontStyles()
+  }
 }
 
 export function resolveUiFontStack(uiFont: string | null | undefined): string | null {
@@ -62,6 +126,11 @@ export function resolveUiFontStack(uiFont: string | null | undefined): string | 
     return `"${uploadedFontFamilyName(id)}", ${DEFAULT_SANS_FALLBACK}`
   }
   const escaped = raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  const sys = findClientSystemFont(raw)
+  if (sys) {
+    activateSystemFontStyle(raw)
+    return `"${systemFontFamilyName(sys.id)}", "${escaped}", ${DEFAULT_SANS_FALLBACK}`
+  }
   return `"${escaped}", ${DEFAULT_SANS_FALLBACK}`
 }
 
@@ -105,14 +174,16 @@ export async function uploadServerFont(file: File, customName?: string): Promise
     }
     throw new Error(msg)
   }
-  const created = (await resp.json()) as CustomFontDto
-  uploadedFonts.value = [...uploadedFonts.value, created]
+  const added = (await resp.json()) as CustomFontDto
+  uploadedFonts.value = [added, ...uploadedFonts.value.filter((f) => f.id !== added.id)]
   syncCustomFontStyles()
-  return created
+  return added
 }
 
-export async function deleteServerFont(id: string): Promise<void> {
-  await apiRequest<void>(`/api/v1/fonts/${encodeURIComponent(id)}`, { method: 'DELETE' })
-  uploadedFonts.value = uploadedFonts.value.filter((f) => f.id !== id)
+export async function deleteServerFont(fontId: string): Promise<void> {
+  await apiRequest<void>(`/api/v1/fonts/${encodeURIComponent(fontId)}`, {
+    method: 'DELETE',
+  })
+  uploadedFonts.value = uploadedFonts.value.filter((f) => f.id !== fontId)
   syncCustomFontStyles()
 }
