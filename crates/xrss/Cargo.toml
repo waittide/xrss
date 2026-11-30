@@ -1,0 +1,35 @@
+[package]
+name = "xrss"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "xrss-server"
+path = "src/main.rs"
+
+[features]
+default = []
+db-postgres = ["xrss-core/db-postgres"]
+db-mysql = ["xrss-core/db-mysql"]
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+clap.workspace = true
+form_urlencoded.workspace = true
+jiff.workspace = true
+mime_guess.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+xrss-core.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+tempfile.workspace = true
