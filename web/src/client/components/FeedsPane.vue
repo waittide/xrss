@@ -13,7 +13,6 @@ import {
   LuSettings,
 } from 'vue-icons-plus/lu'
 import { MdEmptyState, MdIconButton } from '@/components/ui'
-import { useThemeStore } from '@/stores/theme'
 import type { ClientCategoryDto, ClientFeedDto } from '../api'
 import { useLongPress } from '../composables/useLongPress'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
@@ -35,7 +34,6 @@ const emit = defineEmits<{
 }>()
 
 const client = useClientStore()
-const theme = useThemeStore()
 
 const scrollRef = ref<HTMLElement | null>(null)
 const collapsedCats = ref<Record<string, boolean>>({})
@@ -88,23 +86,12 @@ function onSelectFeed(feed: ClientFeedDto): void {
   <aside
     class="relative flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-76 lg:w-80 shrink-0 bg-surface-container-lowest sm:bg-surface-container border-r border-outline-variant/25 overflow-hidden select-none"
   >
-    <!-- Minimalist MD3 Top App Bar (No account pill, no refresh button) -->
+    <!-- Desktop-only compact toolbar (No brand/icon; Mobile uses FAB + Bottom Navigation Bar) -->
     <header
-      class="flex items-center justify-between gap-2 px-5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 shrink-0"
+      class="hidden sm:flex items-center justify-between gap-2 px-5 pt-4 pb-2 shrink-0"
     >
-      <div class="flex items-center gap-3 min-w-0">
-        <img
-          :src="theme.appIconSrc"
-          alt="XRSS"
-          class="size-9 rounded-[12px] shrink-0 shadow-elevation-1"
-        />
-        <span class="text-title-large font-semibold text-on-surface tracking-tight truncate">
-          XRSS
-        </span>
-      </div>
-
-      <!-- Desktop quick actions (Mobile uses FAB + Bottom Navigation Bar) -->
-      <div class="hidden sm:flex items-center gap-0.5 shrink-0">
+      <span class="text-title-medium font-semibold text-on-surface tracking-tight">订阅</span>
+      <div class="flex items-center gap-0.5 shrink-0">
         <MdIconButton
           v-if="client.activeAccount?.kind !== 'fever'"
           title="添加订阅"
@@ -133,7 +120,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
       <div
         ref="scrollRef"
-        class="h-full overflow-y-auto px-4 pb-24 sm:pb-6 flex flex-col gap-3.5 overscroll-y-contain"
+        class="h-full overflow-y-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:pt-1 pb-24 sm:pb-6 flex flex-col gap-3.5 overscroll-y-contain"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
