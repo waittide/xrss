@@ -1,0 +1,836 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  TAURI_CLI_VERSION: "2.12.6"
+
+jobs:
+  build-web:
+    name: Build Web SPAs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm --dir web install --frozen-lockfile
+
+      - name: Typecheck & build server + client bundles
+        run: |
+          pnpm --dir web run typecheck
+          pnpm --dir web run build
+
+      - name: Upload frontend dist artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: |
+            web/dist-server
+            web/dist-client
+          if-no-files-found: error
+          retention-days: 1
+
+  check-rust:
+    name: Clippy & Workspace Tests
+    needs: build-web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built web bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: check-rust
+
+      - name: Run Clippy across workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Verify server builds with PostgreSQL & MySQL features
+        run: cargo check -p xrss --all-features
+
+      - name: Run workspace unit & integration tests
+        run: cargo test --workspace
+
+  build-server:
+    name: Build Server (${{ matrix.name }})
+    needs: build-web
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            platform: linux
+            archive: tar.gz
+            ext: ""
+          - name: linux-aarch64
+            target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04
+            platform: linux-cross-arm64
+            archive: tar.gz
+            ext: ""
+          - name: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            os: windows-latest
+            platform: windows
+            archive: zip
+            ext: ".exe"
+          - name: macos-aarch64
+            target: aarch64-apple-darwin
+            os: macos-latest
+            platform: macos
+            archive: tar.gz
+            ext: ""
+          - name: macos-x86_64
+            target: x86_64-apple-darwin
+            os: macos-latest
+            platform: macos
+            archive: tar.gz
+            ext: ""
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built web bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web
+
+      - name: Verify embedded server frontend assets
+        shell: bash
+        run: test -f web/dist-server/index.html
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: server-${{ matrix.name }}
+
+      - name: Setup Linux ARM64 cross-compiler
+        if: matrix.platform == 'linux-cross-arm64'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu \
+            g++-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu
+          {
+            echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc"
+            echo "CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++"
+            echo "AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar"
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup macOS deployment target
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+
+      - name: Build xrss-server (SQLite + PostgreSQL + MySQL)
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo build --release --target "${{ matrix.target }}" -p xrss --bin xrss-server --all-features 2>&1 | tee cargo-build.log || {
+            echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference' cargo-build.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }
+
+      - name: Package server binary (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-out
+          src="target/${{ matrix.target }}/release/xrss-server${{ matrix.ext }}"
+          test -f "$src"
+          file "$src" || true
+          ls -lh "$src"
+          stage="dist-stage/xrss-server-${{ matrix.name }}"
+          mkdir -p "$stage"
+          cp "$src" "$stage/"
+          cp LICENSE "$stage/"
+          tar -C "$stage" -czf "dist-out/xrss-server-${{ matrix.name }}.tar.gz" .
+
+      - name: Package server binary (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "dist-out" | Out-Null
+          $src = "target/${{ matrix.target }}/release/xrss-server${{ matrix.ext }}"
+          if (-not (Test-Path $src)) { throw "Missing $src" }
+          $stage = "dist-stage/xrss-server-${{ matrix.name }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $src -Destination $stage
+          Copy-Item "LICENSE" -Destination $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist-out/xrss-server-${{ matrix.name }}.zip" -Force
+
+      - name: Upload server binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.name }}
+          path: dist-out/*
+          if-no-files-found: error
+
+  build-docker:
+    name: Build & Push Server Docker Image (amd64 + arm64)
+    needs: build-server
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Linux server binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: server-linux-*
+          merge-multiple: true
+          path: server-archives
+
+      - name: Prepare multi-arch Docker context
+        run: |
+          set -euo pipefail
+          mkdir -p docker-ctx/amd64 docker-ctx/arm64
+          tar -xzf server-archives/xrss-server-linux-x86_64.tar.gz -C docker-ctx/amd64 xrss-server
+          tar -xzf server-archives/xrss-server-linux-aarch64.tar.gz -C docker-ctx/arm64 xrss-server
+          chmod +x docker-ctx/amd64/xrss-server docker-ctx/arm64/xrss-server
+          cat > docker-ctx/Dockerfile <<'EOF'
+          FROM debian:bookworm-slim
+          ARG TARGETARCH
+          RUN apt-get update \
+              && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+              && rm -rf /var/lib/apt/lists/* \
+              && useradd --system --uid 1000 --create-home --home-dir /data xrss
+          COPY ${TARGETARCH}/xrss-server /usr/local/bin/xrss-server
+          ENV XRSS_LISTEN=0.0.0.0:8092 \
+              XRSS_DATA_DIR=/data
+          WORKDIR /data
+          VOLUME ["/data"]
+          EXPOSE 8092
+          USER xrss
+          HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+              CMD curl -fsS http://127.0.0.1:8092/api/v1/health >/dev/null || exit 1
+          ENTRYPOINT ["/usr/local/bin/xrss-server"]
+          EOF
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker-ctx
+          file: docker-ctx/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  build-tauri-desktop:
+    name: Build Tauri Desktop (${{ matrix.name }})
+    needs: build-web
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            platform: linux
+            cli_asset: cargo-tauri-x86_64-unknown-linux-gnu.tgz
+          - name: linux-aarch64
+            target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            platform: linux
+            cli_asset: cargo-tauri-aarch64-unknown-linux-gnu.tgz
+          - name: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            os: windows-latest
+            platform: windows
+            cli_asset: cargo-tauri-x86_64-pc-windows-msvc.zip
+          - name: macos-aarch64
+            target: aarch64-apple-darwin
+            os: macos-latest
+            platform: macos
+            cli_asset: cargo-tauri-aarch64-apple-darwin.zip
+          - name: macos-x86_64
+            target: x86_64-apple-darwin
+            os: macos-latest
+            platform: macos
+            cli_asset: cargo-tauri-aarch64-apple-darwin.zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built web bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web
+
+      - name: Verify embedded client frontend assets
+        shell: bash
+        run: test -f web/dist-client/client.html
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/xrss-app -> target"
+          key: tauri-${{ matrix.name }}
+
+      - name: Install Linux Tauri system dependencies
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            rpm
+
+      - name: Setup macOS deployment target
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+
+      - name: Install prebuilt cargo-tauri (Unix)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cargo/bin" /tmp/tauri-cli
+          url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/${{ matrix.cli_asset }}"
+          curl -fsSL --retry 3 --retry-delay 2 "$url" -o "/tmp/tauri-cli/${{ matrix.cli_asset }}"
+          if [[ "${{ matrix.cli_asset }}" == *.tgz ]]; then
+            tar -xzf "/tmp/tauri-cli/${{ matrix.cli_asset }}" -C /tmp/tauri-cli
+          else
+            unzip -qo "/tmp/tauri-cli/${{ matrix.cli_asset }}" -d /tmp/tauri-cli
+          fi
+          bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"
+          test -n "$bin_path"
+          install -m 0755 "$bin_path" "$HOME/.cargo/bin/cargo-tauri"
+          cargo tauri --version
+
+      - name: Install prebuilt cargo-tauri (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dest = Join-Path $env:USERPROFILE ".cargo\bin"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $tmp = Join-Path $env:RUNNER_TEMP "tauri-cli"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $zipPath = Join-Path $tmp "${{ matrix.cli_asset }}"
+          $url = "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$($env:TAURI_CLI_VERSION)/${{ matrix.cli_asset }}"
+          Invoke-WebRequest -Uri $url -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $tmp -Force
+          $bin = Get-ChildItem -Path $tmp -Recurse -Filter "cargo-tauri.exe" | Select-Object -First 1
+          if (-not $bin) { throw "cargo-tauri.exe not found in archive" }
+          Copy-Item $bin.FullName -Destination (Join-Path $dest "cargo-tauri.exe") -Force
+          cargo tauri --version
+
+      - name: Generate platform icons and configure CI build
+        working-directory: apps/xrss-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo tauri icon icons/icon.png
+          node -e '
+          const fs = require("fs");
+          const p = "tauri.conf.json";
+          const data = JSON.parse(fs.readFileSync(p, "utf8"));
+          data.build.beforeBuildCommand = "";
+          data.bundle.icon = [
+            "icons/32x32.png",
+            "icons/128x128.png",
+            "icons/128x128@2x.png",
+            "icons/icon.icns",
+            "icons/icon.ico"
+          ];
+          fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
+          '
+
+      - name: Build Tauri app (Linux)
+        if: matrix.platform == 'linux'
+        working-directory: apps/xrss-app
+        shell: bash
+        env:
+          NO_STRIP: "true"
+        run: cargo tauri build --target "${{ matrix.target }}" --bundles deb,rpm,appimage
+
+      - name: Build Tauri app (macOS)
+        if: matrix.platform == 'macos'
+        working-directory: apps/xrss-app
+        shell: bash
+        run: cargo tauri build --target "${{ matrix.target }}" --bundles dmg
+
+      - name: Build Tauri app (Windows)
+        if: matrix.platform == 'windows'
+        working-directory: apps/xrss-app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo tauri build --target "${{ matrix.target }}" --bundles msi,nsis
+
+      - name: Collect Tauri desktop bundles (Unix)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-out
+          bundle_root="apps/xrss-app/target/${{ matrix.target }}/release/bundle"
+          if [ "${{ matrix.platform }}" = "linux" ]; then
+            deb="$(find "$bundle_root/deb" -maxdepth 2 -name '*.deb' | head -n 1)"
+            rpm="$(find "$bundle_root/rpm" -maxdepth 2 -name '*.rpm' | head -n 1)"
+            appimage="$(find "$bundle_root/appimage" -maxdepth 2 -name '*.AppImage' | head -n 1)"
+            test -n "$deb" && cp "$deb" "dist-out/xrss-app-${{ matrix.name }}.deb"
+            test -n "$rpm" && cp "$rpm" "dist-out/xrss-app-${{ matrix.name }}.rpm"
+            test -n "$appimage" && cp "$appimage" "dist-out/xrss-app-${{ matrix.name }}.AppImage"
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            dmg="$(find "$bundle_root/dmg" -maxdepth 2 -name '*.dmg' | head -n 1)"
+            test -n "$dmg"
+            cp "$dmg" "dist-out/xrss-app-${{ matrix.name }}.dmg"
+          fi
+          ls -lh dist-out/
+
+      - name: Collect Tauri desktop bundles (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "dist-out" | Out-Null
+          $bundleRoot = "apps/xrss-app/target/${{ matrix.target }}/release/bundle"
+          $msi = Get-ChildItem -Path (Join-Path $bundleRoot "msi") -Filter "*.msi" | Select-Object -First 1
+          $exe = Get-ChildItem -Path (Join-Path $bundleRoot "nsis") -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $msi) { throw "Expected MSI bundle not found" }
+          if (-not $exe) { throw "Expected NSIS setup.exe bundle not found" }
+          Copy-Item $msi.FullName -Destination "dist-out/xrss-app-${{ matrix.name }}.msi"
+          Copy-Item $exe.FullName -Destination "dist-out/xrss-app-${{ matrix.name }}-setup.exe"
+          Get-ChildItem dist-out | Select-Object Name, Length
+
+      - name: Upload Tauri desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.name }}
+          path: dist-out/*
+          if-no-files-found: error
+
+  build-tauri-android:
+    name: Build Tauri Android (aarch64 APK)
+    needs: build-web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify fixed Android release keystore is configured
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${ANDROID_KEY_ALIAS}" ]; then
+            echo "::error::Missing fixed Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS). Refusing to generate an ephemeral per-build certificate that would break upgrade installs."
+            exit 1
+          fi
+
+      - name: Download built web bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web
+
+      - name: Verify embedded client frontend assets
+        shell: bash
+        run: test -f web/dist-client/client.html
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/xrss-app -> target"
+          key: tauri-android-aarch64
+
+      - name: Install prebuilt cargo-tauri
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cargo/bin" /tmp/tauri-cli
+          url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/cargo-tauri-x86_64-unknown-linux-gnu.tgz"
+          curl -fsSL --retry 3 --retry-delay 2 "$url" -o /tmp/tauri-cli/cargo-tauri.tgz
+          tar -xzf /tmp/tauri-cli/cargo-tauri.tgz -C /tmp/tauri-cli
+          bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"
+          test -n "$bin_path"
+          install -m 0755 "$bin_path" "$HOME/.cargo/bin/cargo-tauri"
+          cargo tauri --version
+
+      - name: Setup Android SDK, NDK, and libclang
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev clang
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
+            NDK_ROOT="$(ls -d "${SDK_ROOT}/ndk/"* 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
+            echo "::error::Android NDK not found on runner"
+            exit 1
+          fi
+
+          NDK_TOOLCHAIN="${NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64"
+          ANDROID_API="24"
+
+          NDK_LIBCLANG_SO="$(find "${NDK_TOOLCHAIN}/lib" "${NDK_TOOLCHAIN}/lib64" -maxdepth 2 -name 'libclang.so*' 2>/dev/null | head -n 1 || true)"
+          if [ -n "$NDK_LIBCLANG_SO" ] && [ -x "${NDK_TOOLCHAIN}/bin/clang" ] \
+             && python3 -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$NDK_LIBCLANG_SO" 2>/dev/null; then
+            LIBCLANG_DIR="$(dirname "$NDK_LIBCLANG_SO")"
+            BINDGEN_CLANG_PATH="${NDK_TOOLCHAIN}/bin/clang"
+          else
+            BINDGEN_CLANG_PATH="$(command -v clang)"
+            CLANG_MAJOR="$("${BINDGEN_CLANG_PATH}" -dumpversion | cut -d. -f1)"
+            LIBCLANG_DIR="/usr/lib/llvm-${CLANG_MAJOR}/lib"
+          fi
+
+          RESOURCE_DIR="$("${BINDGEN_CLANG_PATH}" -print-resource-dir)"
+          BINDGEN_ARGS="--target=aarch64-linux-android${ANDROID_API} --sysroot=${NDK_TOOLCHAIN}/sysroot -resource-dir=${RESOURCE_DIR}"
+
+          {
+            echo "ANDROID_HOME=${SDK_ROOT}"
+            echo "ANDROID_SDK_ROOT=${SDK_ROOT}"
+            echo "ANDROID_NDK_HOME=${NDK_ROOT}"
+            echo "NDK_HOME=${NDK_ROOT}"
+            echo "CC_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/aarch64-linux-android${ANDROID_API}-clang"
+            echo "CXX_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/aarch64-linux-android${ANDROID_API}-clang++"
+            echo "AR_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/llvm-ar"
+            echo "RANLIB_aarch64_linux_android=${NDK_TOOLCHAIN}/bin/llvm-ranlib"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${NDK_TOOLCHAIN}/bin/aarch64-linux-android${ANDROID_API}-clang"
+            echo "LIBCLANG_PATH=${LIBCLANG_DIR}"
+            echo "CLANG_PATH=${BINDGEN_CLANG_PATH}"
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=${BINDGEN_ARGS}"
+          } >> "$GITHUB_ENV"
+
+      - name: Initialize Android project and enable loopback cleartext
+        working-directory: apps/xrss-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import json, pathlib
+          p = pathlib.Path("tauri.conf.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          data["build"]["beforeBuildCommand"] = ""
+          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          '
+          cargo tauri android init --ci
+          cargo tauri icon icons/icon.png
+          python3 scripts/configure_android.py
+
+      - name: Build Android APK (aarch64)
+        working-directory: apps/xrss-app
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo tauri android build --apk --target aarch64 2>&1 | tee tauri-android.log || {
+            echo "::error::$(grep -E 'error(\[|:)|Error|FAILURE|FAILED|panicked at' tauri-android.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }
+
+      - name: Align and sign Android APK with fixed keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-out /tmp/apk-sign
+          raw_apk="$(find apps/xrss-app/gen/android/app/build/outputs/apk -type f -name '*arm64*release*.apk' | head -n 1 || true)"
+          if [ -z "$raw_apk" ]; then
+            raw_apk="$(find apps/xrss-app/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | head -n 1)"
+          fi
+          test -n "$raw_apk"
+
+          build_tools="$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)"
+          aligned_apk="/tmp/apk-sign/aligned.apk"
+          "${build_tools}/zipalign" -f -p 4 "$raw_apk" "$aligned_apk"
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            keystore="/tmp/apk-sign/release.keystore"
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "$keystore"
+            ks_pass="${ANDROID_KEYSTORE_PASSWORD}"
+            key_alias="${ANDROID_KEY_ALIAS}"
+            key_pass="${ANDROID_KEY_PASSWORD:-$ks_pass}"
+
+            signed_apk="dist-out/xrss-app-android-aarch64.apk"
+            "${build_tools}/apksigner" sign \
+              --ks "$keystore" \
+              --ks-key-alias "$key_alias" \
+              --ks-pass "pass:${ks_pass}" \
+              --key-pass "pass:${key_pass}" \
+              --out "$signed_apk" \
+              "$aligned_apk"
+            "${build_tools}/apksigner" verify --verbose --print-certs "$signed_apk"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set on non-release build; emitting unsigned APK (never generating an ephemeral random cert)."
+            cp "$aligned_apk" "dist-out/xrss-app-android-aarch64-unsigned.apk"
+          fi
+          ls -lh dist-out/
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-android-aarch64
+          path: dist-out/*
+          if-no-files-found: error
+
+  build-tauri-ios:
+    name: Build Tauri iOS (aarch64 IPA)
+    needs: build-web
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built web bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web
+
+      - name: Verify embedded client frontend assets
+        shell: bash
+        run: test -f web/dist-client/client.html
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/xrss-app -> target"
+          key: tauri-ios-aarch64
+
+      - name: Install prebuilt cargo-tauri and xcodegen
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cargo/bin" /tmp/tauri-cli
+          url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/cargo-tauri-aarch64-apple-darwin.zip"
+          curl -fsSL --retry 3 --retry-delay 2 "$url" -o /tmp/tauri-cli/cargo-tauri.zip
+          unzip -qo /tmp/tauri-cli/cargo-tauri.zip -d /tmp/tauri-cli
+          bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"
+          test -n "$bin_path"
+          install -m 0755 "$bin_path" "$HOME/.cargo/bin/cargo-tauri"
+          cargo tauri --version
+          command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Setup iOS SDK and libclang
+        shell: bash
+        run: |
+          set -euo pipefail
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          XCODE_LIBCLANG="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          XCODE_CLANG="$(xcrun --find clang)"
+          {
+            echo "IPHONEOS_DEPLOYMENT_TARGET=15.0"
+            echo "LIBCLANG_PATH=${XCODE_LIBCLANG}"
+            echo "CLANG_PATH=${XCODE_CLANG}"
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios=--target=arm64-apple-ios15.0 -isysroot ${IOS_SDK}"
+          } >> "$GITHUB_ENV"
+
+      - name: Initialize iOS project and enable local networking
+        working-directory: apps/xrss-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import json, pathlib
+          p = pathlib.Path("tauri.conf.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          data["build"]["beforeBuildCommand"] = ""
+          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          '
+          cargo tauri ios init --ci
+          cargo tauri icon icons/icon-ios.png --ios-color "#0B57D0"
+          for plist in gen/apple/*/Info.plist; do
+            test -f "$plist"
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity:NSAllowsLocalNetworking" "$plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
+          done
+
+      - name: Build unsigned iOS IPA (aarch64)
+        working-directory: apps/xrss-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo tauri ios build --ci --no-sign --target aarch64 2>&1 | tee tauri-ios.log || {
+            echo "::error::$(tail -n 30 tauri-ios.log | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }
+          ipa_file="$(find gen/apple/build -type f -name '*.ipa' | head -n 1 || true)"
+          if [ -z "$ipa_file" ]; then
+            echo "::error::Expected unsigned IPA under gen/apple/build not found"
+            find gen/apple/build -maxdepth 4 || true
+            exit 1
+          fi
+          mkdir -p ../../dist-out
+          cp "$ipa_file" ../../dist-out/xrss-app-ios-aarch64-unsigned.ipa
+          ls -lh ../../dist-out/xrss-app-ios-aarch64-unsigned.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-ios-aarch64
+          path: dist-out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    permissions:
+      contents: write
+    needs:
+      - check-rust
+      - build-server
+      - build-docker
+      - build-tauri-desktop
+      - build-tauri-android
+      - build-tauri-ios
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download server binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Download Tauri app artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tauri-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA256 checksums
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
