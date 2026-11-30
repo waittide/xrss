@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod app_icon;
 pub mod gateway;
 pub mod sync_client;
 
@@ -101,14 +102,27 @@ pub fn run() {
                 .ok()
                 .is_some_and(|v| v.trim() == "1");
 
-            let gw = tauri::async_runtime::block_on(gateway::start_gateway(
+            #[cfg(desktop)]
+            let icon_applier: Option<app_icon::IconApplier> = {
+                let handle = app.handle().clone();
+                Some(std::sync::Arc::new(move |variant| {
+                    app_icon::apply_desktop_window_icon(&handle, variant);
+                }))
+            };
+            #[cfg(not(desktop))]
+            let icon_applier: Option<app_icon::IconApplier> = None;
+
+            let gw = tauri::async_runtime::block_on(gateway::start_gateway_with_icon_applier(
                 bind_addr,
                 data_dir,
                 dist_dir,
                 Some(launch_token.clone()),
                 allow_private_ips,
+                icon_applier,
             ))?;
             let boot_url = format!("{}/#_app_boot={launch_token}", gw.url);
+            #[cfg(desktop)]
+            let initial_icon = gw.initial_app_icon;
             tracing::info!(url = %gw.url, "XRSS Tauri local gateway started");
 
             app.manage(GatewayStateGuard(Mutex::new(Some(gw))));
@@ -134,6 +148,9 @@ pub fn run() {
                 }
                 builder.build()?;
             }
+
+            #[cfg(desktop)]
+            app_icon::apply_desktop_window_icon(app.handle(), initial_icon);
 
             Ok(())
         })

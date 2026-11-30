@@ -27,6 +27,7 @@ use xrss_core::{AuthService, RssService, RssStore, connect_and_init};
 use crate::accounts::{
     AccountCredentials, AccountKind, AccountRecord, AccountStore, LOCAL_ACCOUNT_ID,
 };
+use crate::app_icon::{AppIconStore, AppIconVariant, IconApplier};
 use crate::sync_client::{
     ClientCategory, ClientEntry, ClientEntryFilter, ClientEntryPage, ClientFeed, ClientSidebar,
     RemoteSyncClient,
@@ -42,6 +43,7 @@ struct EmbeddedClientWebAssets;
 #[derive(Clone)]
 pub struct ClientGatewayState {
     pub accounts: AccountStore,
+    pub app_icon: AppIconStore,
     pub local_rss: RssService,
     pub local_user_id: i64,
     pub remote: RemoteSyncClient,
@@ -53,6 +55,7 @@ pub struct ClientGatewayState {
 pub struct RunningClientGateway {
     pub addr: SocketAddr,
     pub url: String,
+    pub initial_app_icon: AppIconVariant,
     shutdown_tx: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
 }
@@ -95,9 +98,11 @@ pub async fn build_state(
     external_dist_dir: Option<PathBuf>,
     launch_token: Option<String>,
     allow_private_ips: bool,
+    icon_applier: Option<IconApplier>,
 ) -> anyhow::Result<ClientGatewayState> {
     std::fs::create_dir_all(&data_dir)?;
     let accounts = AccountStore::load(&data_dir)?;
+    let app_icon = AppIconStore::open(data_dir.join("app_icon"), icon_applier);
 
     let local_db_url = format!("sqlite:{}", data_dir.join("local.db").display());
     let db = connect_and_init(&local_db_url).await?;
@@ -121,6 +126,7 @@ pub async fn build_state(
 
     Ok(ClientGatewayState {
         accounts,
+        app_icon,
         local_rss,
         local_user_id: local_user.id,
         remote,
@@ -134,6 +140,10 @@ pub fn build_router(state: ClientGatewayState) -> Router {
     let api = Router::new()
         .route("/health", get(health_handler))
         .route("/system-fonts", get(system_fonts_handler))
+        .route(
+            "/app-icon",
+            get(get_app_icon_handler).put(set_app_icon_handler),
+        )
         .route(
             "/accounts",
             get(list_accounts_handler).post(add_account_handler),
@@ -197,7 +207,34 @@ pub async fn start_gateway(
     launch_token: Option<String>,
     allow_private_ips: bool,
 ) -> anyhow::Result<RunningClientGateway> {
-    let state = build_state(data_dir, external_dist_dir, launch_token, allow_private_ips).await?;
+    start_gateway_with_icon_applier(
+        bind_addr,
+        data_dir,
+        external_dist_dir,
+        launch_token,
+        allow_private_ips,
+        None,
+    )
+    .await
+}
+
+pub async fn start_gateway_with_icon_applier(
+    bind_addr: SocketAddr,
+    data_dir: PathBuf,
+    external_dist_dir: Option<PathBuf>,
+    launch_token: Option<String>,
+    allow_private_ips: bool,
+    icon_applier: Option<IconApplier>,
+) -> anyhow::Result<RunningClientGateway> {
+    let state = build_state(
+        data_dir,
+        external_dist_dir,
+        launch_token,
+        allow_private_ips,
+        icon_applier,
+    )
+    .await?;
+    let initial_app_icon = state.app_icon.current();
     let router = build_router(state);
     let listener = TcpListener::bind(bind_addr).await?;
     let addr = listener.local_addr()?;
@@ -215,6 +252,7 @@ pub async fn start_gateway(
     Ok(RunningClientGateway {
         addr,
         url,
+        initial_app_icon,
         shutdown_tx: Some(shutdown_tx),
         join: Some(join),
     })
@@ -226,7 +264,7 @@ pub async fn run_gateway_forever(
     external_dist_dir: Option<PathBuf>,
     allow_private_ips: bool,
 ) -> anyhow::Result<()> {
-    let state = build_state(data_dir, external_dist_dir, None, allow_private_ips).await?;
+    let state = build_state(data_dir, external_dist_dir, None, allow_private_ips, None).await?;
     let router = build_router(state);
     let listener = TcpListener::bind(bind_addr).await?;
     let addr = listener.local_addr()?;
@@ -316,6 +354,32 @@ async fn system_fonts_handler() -> Json<Value> {
         SYSTEM_FONTS_CACHE.get_or_init(|| scanned).clone()
     };
     Json(json!({ "fonts": fonts }))
+}
+
+async fn get_app_icon_handler(State(state): State<ClientGatewayState>) -> Json<Value> {
+    let supported: Vec<&str> = AppIconVariant::ALL.iter().map(|v| v.as_str()).collect();
+    Json(json!({
+        "icon": state.app_icon.current().as_str(),
+        "supported": supported,
+    }))
+}
+
+#[derive(Deserialize)]
+struct SetAppIconPayload {
+    icon: String,
+}
+
+async fn set_app_icon_handler(
+    State(state): State<ClientGatewayState>,
+    Json(body): Json<SetAppIconPayload>,
+) -> Response {
+    let Some(variant) = AppIconVariant::parse(&body.icon) else {
+        return err_resp(StatusCode::BAD_REQUEST, "unsupported app icon variant");
+    };
+    match state.app_icon.set_async(variant).await {
+        Ok(saved) => Json(json!({ "icon": saved.as_str() })).into_response(),
+        Err(err) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, err),
+    }
 }
 
 async fn list_accounts_handler(State(state): State<ClientGatewayState>) -> Json<Value> {

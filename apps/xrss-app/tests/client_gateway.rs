@@ -166,6 +166,30 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         .unwrap();
     assert!(fonts_res["fonts"].is_array());
 
+    // 1c. App icon GET / PUT roundtrip
+    let icon_get: Value = http
+        .get(format!("{base}/_app/api/app-icon"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(icon_get["icon"], "cobalt");
+
+    let icon_put: Value = http
+        .put(format!("{base}/_app/api/app-icon"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({ "icon": "obsidian" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(icon_put["icon"], "obsidian");
+
     // 2. Local account flow
     let accounts: Value = http
         .get(format!("{base}/_app/api/accounts"))
