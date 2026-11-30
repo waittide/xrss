@@ -25,6 +25,7 @@ export interface ClientFeedDto {
   site_url: string
   icon_url: string | null
   unread_count: number
+  crawler?: boolean
 }
 
 export interface ClientSidebarDto {
@@ -246,6 +247,26 @@ export const clientApi = {
       method: 'POST',
       body: payload,
     }),
+  updateFeed: (
+    accountId: string,
+    feedId: string,
+    payload: {
+      title?: string
+      feed_url?: string
+      category_id?: string
+      old_category_id?: string
+      crawler?: boolean
+    },
+  ) =>
+    clientFetch<unknown>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/feeds/${encodeURIComponent(feedId)}`,
+      { method: 'PUT', body: payload },
+    ),
+  refreshFeed: (accountId: string, feedId: string) =>
+    clientFetch<unknown>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/feeds/${encodeURIComponent(feedId)}/refresh`,
+      { method: 'POST' },
+    ),
   deleteFeed: (accountId: string, feedId: string) =>
     clientFetch<void>(
       `/_app/api/accounts/${encodeURIComponent(accountId)}/feeds/${encodeURIComponent(feedId)}`,
@@ -255,6 +276,16 @@ export const clientApi = {
     clientFetch<{ id: string; title: string }>(
       `/_app/api/accounts/${encodeURIComponent(accountId)}/categories`,
       { method: 'POST', body: { title } },
+    ),
+  updateCategory: (accountId: string, categoryId: string, title: string) =>
+    clientFetch<unknown>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/categories/${encodeURIComponent(categoryId)}`,
+      { method: 'PUT', body: { title } },
+    ),
+  deleteCategory: (accountId: string, categoryId: string) =>
+    clientFetch<void>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/categories/${encodeURIComponent(categoryId)}`,
+      { method: 'DELETE' },
     ),
   exportOpml: (accountId: string) =>
     clientFetch<string>(`/_app/api/accounts/${encodeURIComponent(accountId)}/opml/export`),
