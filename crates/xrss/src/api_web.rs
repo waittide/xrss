@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
+use axum::handler::Handler;
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, SET_COOKIE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -28,6 +29,13 @@ pub fn web_api_router() -> Router<AppState> {
         .route("/auth/logout", post(logout_handler))
         .route("/auth/me", get(me_handler).patch(update_me_handler))
         .route("/system/overview", get(system_overview_handler))
+        .route(
+            "/fonts",
+            get(list_fonts_handler)
+                .post(upload_font_handler.layer(DefaultBodyLimit::max(34 * 1024 * 1024))),
+        )
+        .route("/fonts/{font_id}", delete(delete_font_handler))
+        .route("/fonts/{font_id}/file", get(font_file_handler))
         .route("/users", get(list_users_handler).post(create_user_handler))
         .route(
             "/users/{user_id}",
@@ -874,4 +882,85 @@ async fn import_opml_handler(
             "imported": imported,
         })),
     ))
+}
+
+async fn list_fonts_handler(
+    AuthUser(_): AuthUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<Value>> {
+    let fonts = state.fonts.list().await?;
+    Ok(Json(json!({ "fonts": fonts })))
+}
+
+async fn upload_font_handler(
+    AdminUser(_): AdminUser,
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let mut custom_name: Option<String> = None;
+    let mut file_name: Option<String> = None;
+    let mut file_bytes: Option<Vec<u8>> = None;
+
+    while let Some(field) = multipart.next_field().await.map_err(|e| {
+        xrss_core::DomainError::Validation(format!("invalid multipart payload: {e}"))
+    })? {
+        match field.name() {
+            Some("name") => {
+                if let Ok(text) = field.text().await {
+                    let trimmed = text.trim().to_string();
+                    if !trimmed.is_empty() {
+                        custom_name = Some(trimmed);
+                    }
+                }
+            }
+            Some("file") => {
+                file_name = field.file_name().map(str::to_string);
+                let data = field.bytes().await.map_err(|e| {
+                    xrss_core::DomainError::Validation(format!("failed to read font file: {e}"))
+                })?;
+                file_bytes = Some(data.to_vec());
+            }
+            _ => {}
+        }
+    }
+
+    let bytes = file_bytes.ok_or_else(|| {
+        xrss_core::DomainError::Validation("missing multipart field 'file'".into())
+    })?;
+    let font = state
+        .fonts
+        .add(
+            file_name.as_deref().unwrap_or("font.woff2"),
+            custom_name.as_deref(),
+            &bytes,
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!(font))))
+}
+
+async fn font_file_handler(
+    AuthUser(_): AuthUser,
+    State(state): State<AppState>,
+    Path(font_id): Path<String>,
+) -> ApiResult<Response> {
+    let (font, bytes) = state.fonts.read_file(&font_id).await?;
+    let mut res = bytes.into_response();
+    res.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static(font.format.mime_type()),
+    );
+    res.headers_mut().insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    Ok(res)
+}
+
+async fn delete_font_handler(
+    AdminUser(_): AdminUser,
+    State(state): State<AppState>,
+    Path(font_id): Path<String>,
+) -> ApiResult<StatusCode> {
+    state.fonts.delete(&font_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

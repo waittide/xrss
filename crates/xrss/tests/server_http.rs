@@ -277,4 +277,77 @@ async fn end_to_end_web_and_miniflux_v1_api() {
     assert_eq!(spa_resp.status(), StatusCode::OK);
     let spa_html = spa_resp.text().await.unwrap();
     assert!(spa_html.contains("XRSS"));
+
+    // 12. Custom fonts upload / list / file download / delete + user appearance prefs
+    let boundary = "----xrssTestBoundary7MA4YWxkTrZu0gW";
+    let mut mp_body = Vec::new();
+    let header = format!(
+        "--{b}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nLXGW WenKai\r\n--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"wenkai.woff2\"\r\nContent-Type: font/woff2\r\n\r\n",
+        b = boundary
+    );
+    mp_body.extend_from_slice(header.as_bytes());
+    mp_body.extend_from_slice(b"wOF2mock-font-data");
+    mp_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let upload_resp = client
+        .post(format!("{base}/api/v1/fonts"))
+        .bearer_auth(&jwt)
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(mp_body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(upload_resp.status(), StatusCode::CREATED);
+    let uploaded_font: Value = upload_resp.json().await.unwrap();
+    let font_id = uploaded_font["id"].as_str().unwrap().to_string();
+    assert_eq!(uploaded_font["name"], "LXGW WenKai");
+
+    let font_bytes = client
+        .get(format!("{base}/api/v1/fonts/{font_id}/file"))
+        .bearer_auth(&jwt)
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(&font_bytes[..], b"wOF2mock-font-data");
+
+    let del_font_status = client
+        .delete(format!("{base}/api/v1/fonts/{font_id}"))
+        .bearer_auth(&jwt)
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(del_font_status, StatusCode::NO_CONTENT);
+
+    let me_before: Value = client
+        .get(format!("{base}/api/v1/auth/me"))
+        .bearer_auth(&jwt)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut prefs = me_before["preferences"].clone();
+    prefs["app_icon"] = json!("amber");
+    prefs["ui_font"] = json!("serif");
+
+    let me_after: Value = client
+        .patch(format!("{base}/api/v1/auth/me"))
+        .bearer_auth(&jwt)
+        .json(&json!({ "preferences": prefs }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(me_after["preferences"]["app_icon"], "amber");
+    assert_eq!(me_after["preferences"]["ui_font"], "serif");
 }
