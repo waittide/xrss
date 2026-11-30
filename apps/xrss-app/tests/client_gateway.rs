@@ -154,6 +154,18 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         .unwrap();
     assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
 
+    // 1b. System fonts endpoint returns valid JSON array
+    let fonts_res: Value = http
+        .get(format!("{base}/_app/api/system-fonts"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(fonts_res["fonts"].is_array());
+
     // 2. Local account flow
     let accounts: Value = http
         .get(format!("{base}/_app/api/accounts"))

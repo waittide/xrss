@@ -31,7 +31,7 @@ import ReadYouFilterBar from './components/ReadYouFilterBar.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import SubscribeModal from './components/SubscribeModal.vue'
 import TypographyDialog from './components/TypographyDialog.vue'
-import { useClientStore, type FlowFilter } from './stores/client'
+import { resolveReaderFontFamily, useClientStore, type FlowFilter } from './stores/client'
 import { applyBionicReading, extractFirstImage, htmlToPlainText } from './utils/reading'
 
 useThemeStore()
@@ -163,16 +163,10 @@ const renderedArticleHtml = computed(() => {
 
 const articleStyle = computed(() => {
   const p = client.readerPrefs
-  const family =
-    p.fontFamily === 'serif'
-      ? 'Georgia, "Noto Serif SC", "Songti SC", serif'
-      : p.fontFamily === 'mono'
-        ? '"JetBrains Mono", ui-monospace, monospace'
-        : 'var(--font-sans)'
   const maxWidth =
     p.maxWidth === 'narrow' ? '58ch' : p.maxWidth === 'wide' ? '82ch' : '68ch'
   return {
-    fontFamily: family,
+    fontFamily: resolveReaderFontFamily(p.fontFamily),
     fontSize: `${p.fontSize}px`,
     lineHeight: String(p.lineHeight),
     maxWidth,

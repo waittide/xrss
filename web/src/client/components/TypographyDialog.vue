@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { MdButton, MdChip, MdDialog, MdSlider, MdSwitch } from '@/components/ui'
-import { useClientStore, type ReaderFontFamily, type ReaderWidth } from '../stores/client'
+import { computed } from 'vue'
+import { MdButton, MdDialog, MdSelect, MdSlider, MdSwitch } from '@/components/ui'
+import {
+  buildReaderFontOptions,
+  useClientStore,
+  type ReaderFontFamily,
+  type ReaderWidth,
+} from '../stores/client'
 
 defineProps<{
   open: boolean
@@ -12,37 +18,39 @@ const emit = defineEmits<{
 
 const client = useClientStore()
 
-const fonts: { id: ReaderFontFamily; label: string }[] = [
-  { id: 'sans', label: '无衬线 Sans' },
-  { id: 'serif', label: '衬线 Serif' },
-  { id: 'mono', label: '等宽 Mono' },
-]
+const fontOptions = computed(() =>
+  buildReaderFontOptions(client.systemFonts, client.readerPrefs.fontFamily),
+)
 
-const widths: { id: ReaderWidth; label: string }[] = [
-  { id: 'narrow', label: '窄栏' },
-  { id: 'normal', label: '标准' },
-  { id: 'wide', label: '宽栏' },
+const widthOptions = [
+  { value: 'narrow', label: '窄栏 (Compact)' },
+  { value: 'normal', label: '标准 (Standard)' },
+  { value: 'wide', label: '宽栏 (Wide)' },
 ]
 </script>
 
 <template>
-  <MdDialog :open="open" title="阅读排版与交互 / Reading Style" @close="emit('close')">
+  <MdDialog :open="open" title="阅读排版与交互" @close="emit('close')">
     <div class="flex flex-col gap-5">
-      <div class="flex flex-col gap-2">
-        <span class="text-label-large text-on-surface-variant">字体风格 / Font</span>
-        <div class="flex flex-wrap gap-2">
-          <MdChip
-            v-for="f in fonts"
-            :key="f.id"
-            :selected="client.readerPrefs.fontFamily === f.id"
-            @click="client.readerPrefs.fontFamily = f.id"
-          >
-            {{ f.label }}
-          </MdChip>
-        </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <MdSelect
+          :model-value="client.readerPrefs.fontFamily"
+          label="字体 / Font"
+          searchable
+          search-placeholder="搜索系统字体..."
+          :options="fontOptions"
+          @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
+        />
+
+        <MdSelect
+          :model-value="client.readerPrefs.maxWidth"
+          label="正文宽度 / Width"
+          :options="widthOptions"
+          @update:model-value="(v) => (client.readerPrefs.maxWidth = v as ReaderWidth)"
+        />
       </div>
 
-      <div class="flex flex-col gap-2">
+      <div class="flex flex-col gap-1.5">
         <div class="flex justify-between text-label-large">
           <span class="text-on-surface-variant">字号 / Font Size</span>
           <span class="text-primary font-medium">{{ client.readerPrefs.fontSize }}px</span>
@@ -56,10 +64,12 @@ const widths: { id: ReaderWidth; label: string }[] = [
         />
       </div>
 
-      <div class="flex flex-col gap-2">
+      <div class="flex flex-col gap-1.5">
         <div class="flex justify-between text-label-large">
           <span class="text-on-surface-variant">行高 / Line Height</span>
-          <span class="text-primary font-medium">{{ client.readerPrefs.lineHeight.toFixed(1) }}</span>
+          <span class="text-primary font-medium">
+            {{ client.readerPrefs.lineHeight.toFixed(1) }}
+          </span>
         </div>
         <MdSlider
           v-model="client.readerPrefs.lineHeight"
@@ -70,25 +80,11 @@ const widths: { id: ReaderWidth; label: string }[] = [
         />
       </div>
 
-      <div class="flex flex-col gap-2">
-        <span class="text-label-large text-on-surface-variant">正文宽度 / Width</span>
-        <div class="flex flex-wrap gap-2">
-          <MdChip
-            v-for="w in widths"
-            :key="w.id"
-            :selected="client.readerPrefs.maxWidth === w.id"
-            @click="client.readerPrefs.maxWidth = w.id"
-          >
-            {{ w.label }}
-          </MdChip>
-        </div>
-      </div>
-
       <div class="flex flex-col gap-2 pt-2 border-t border-outline-variant/40">
         <MdSwitch
           v-model="client.readerPrefs.bionicReading"
           label="仿生阅读 / Bionic Reading"
-          description="加粗英文单词前半段以提升扫读速度（参考 ReadYou）"
+          description="加粗英文单词前半段以提升扫读速度"
         />
         <MdSwitch
           v-model="client.readerPrefs.showThumbnails"

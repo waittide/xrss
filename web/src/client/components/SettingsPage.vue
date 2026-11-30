@@ -26,7 +26,13 @@ import { useSnackbarStore } from '@/stores/snackbar'
 import { SEED_PRESETS, useThemeStore } from '@/stores/theme'
 import type { ThemeMode } from '@/theme/md3'
 import { clientApi, type PublicAccountDto } from '../api'
-import { useClientStore, type ReaderFontFamily, type ReaderWidth } from '../stores/client'
+import {
+  buildReaderFontOptions,
+  resolveReaderFontFamily,
+  useClientStore,
+  type ReaderFontFamily,
+  type ReaderWidth,
+} from '../stores/client'
 import { applyBionicReading } from '../utils/reading'
 
 const emit = defineEmits<{
@@ -89,11 +95,9 @@ const languageOptions = [
   { value: 'en-US', label: 'English' },
 ]
 
-const fontOptions = [
-  { value: 'sans', label: '无衬线 Sans' },
-  { value: 'serif', label: '衬线 Serif' },
-  { value: 'mono', label: '等宽 Mono' },
-]
+const fontOptions = computed(() =>
+  buildReaderFontOptions(client.systemFonts, client.readerPrefs.fontFamily),
+)
 
 const widthOptions = [
   { value: 'narrow', label: '窄栏 (Compact)' },
@@ -103,14 +107,8 @@ const widthOptions = [
 
 const previewStyle = computed(() => {
   const p = client.readerPrefs
-  const family =
-    p.fontFamily === 'serif'
-      ? 'Georgia, "Noto Serif SC", "Songti SC", serif'
-      : p.fontFamily === 'mono'
-        ? '"JetBrains Mono", ui-monospace, monospace'
-        : 'var(--font-sans)'
   return {
-    fontFamily: family,
+    fontFamily: resolveReaderFontFamily(p.fontFamily),
     fontSize: `${p.fontSize}px`,
     lineHeight: String(p.lineHeight),
   }
@@ -383,7 +381,9 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <MdSelect
                   :model-value="client.readerPrefs.fontFamily"
-                  label="字体风格 / Font"
+                  label="字体 / Font"
+                  searchable
+                  search-placeholder="搜索系统字体..."
                   :options="fontOptions"
                   @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
                 />

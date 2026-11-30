@@ -164,6 +164,7 @@ async function clientFetch<T>(
 }
 
 export const clientApi = {
+  listSystemFonts: () => clientFetch<{ fonts: string[] }>('/_app/api/system-fonts'),
   listAccounts: () => clientFetch<PublicAccountDto[]>('/_app/api/accounts'),
   testAccount: (payload: AccountFormPayload) =>
     clientFetch<{ ok: boolean; message: string }>('/_app/api/accounts/test', {

@@ -8,8 +8,49 @@ import {
 } from '../api'
 
 export type FlowFilter = 'starred' | 'unread' | 'all'
-export type ReaderFontFamily = 'sans' | 'serif' | 'mono'
+export type ReaderFontFamily = string
 export type ReaderWidth = 'narrow' | 'normal' | 'wide'
+
+export function resolveReaderFontFamily(fontFamily: string): string {
+  if (!fontFamily || fontFamily === 'sans') {
+    return 'var(--font-sans)'
+  }
+  if (fontFamily === 'serif') {
+    return 'Georgia, "Noto Serif SC", "Songti SC", serif'
+  }
+  if (fontFamily === 'mono') {
+    return '"JetBrains Mono", ui-monospace, monospace'
+  }
+  const escaped = fontFamily.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  return `"${escaped}", var(--font-sans)`
+}
+
+export function buildReaderFontOptions(systemFonts: string[], current?: string) {
+  const presets = [
+    { value: 'sans', label: '无衬线 Sans', badge: '默认', previewFont: resolveReaderFontFamily('sans') },
+    { value: 'serif', label: '衬线 Serif', badge: '预设', previewFont: resolveReaderFontFamily('serif') },
+    { value: 'mono', label: '等宽 Mono', badge: '预设', previewFont: resolveReaderFontFamily('mono') },
+  ]
+  const seen = new Set(['sans', 'serif', 'mono'])
+  const extras = systemFonts
+    .filter((f) => f && !seen.has(f))
+    .map((f) => {
+      seen.add(f)
+      return {
+        value: f,
+        label: f,
+        previewFont: resolveReaderFontFamily(f),
+      }
+    })
+  if (current && !seen.has(current)) {
+    extras.unshift({
+      value: current,
+      label: current,
+      previewFont: resolveReaderFontFamily(current),
+    })
+  }
+  return [...presets, ...extras]
+}
 
 export interface ReaderPrefs {
   fontFamily: ReaderFontFamily
@@ -45,6 +86,7 @@ function loadReaderPrefs(): ReaderPrefs {
 
 export const useClientStore = defineStore('xrss-client', () => {
   const accounts = ref<PublicAccountDto[]>([])
+  const systemFonts = ref<string[]>([])
   const activeAccountId = ref<string>(
     (() => {
       try {
@@ -87,11 +129,21 @@ export const useClientStore = defineStore('xrss-client', () => {
     () => accounts.value.find((a) => a.id === activeAccountId.value) ?? accounts.value[0] ?? null,
   )
 
+  async function loadSystemFonts(): Promise<void> {
+    try {
+      const res = await clientApi.listSystemFonts()
+      systemFonts.value = Array.isArray(res.fonts) ? res.fonts : []
+    } catch {
+      // ignore if unavailable
+    }
+  }
+
   async function init(): Promise<void> {
     accounts.value = await clientApi.listAccounts()
     if (!accounts.value.some((a) => a.id === activeAccountId.value)) {
       activeAccountId.value = accounts.value[0]?.id ?? 'local'
     }
+    void loadSystemFonts()
     await Promise.all([loadSidebar(), loadEntries()])
   }
 
@@ -206,6 +258,8 @@ export const useClientStore = defineStore('xrss-client', () => {
 
   return {
     accounts,
+    systemFonts,
+    loadSystemFonts,
     activeAccountId,
     activeAccount,
     sidebar,

@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, Query, Request, State};
@@ -132,6 +133,7 @@ pub async fn build_state(
 pub fn build_router(state: ClientGatewayState) -> Router {
     let api = Router::new()
         .route("/health", get(health_handler))
+        .route("/system-fonts", get(system_fonts_handler))
         .route(
             "/accounts",
             get(list_accounts_handler).post(add_account_handler),
@@ -285,6 +287,35 @@ async fn health_handler() -> Json<Value> {
         "mode": "tauri-standalone",
         "version": env!("CARGO_PKG_VERSION"),
     }))
+}
+
+static SYSTEM_FONTS_CACHE: OnceLock<Vec<String>> = OnceLock::new();
+
+fn scan_system_fonts() -> Vec<String> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    let mut families = BTreeSet::new();
+    for face in db.faces() {
+        for (name, _) in &face.families {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() && !trimmed.starts_with('.') {
+                families.insert(trimmed.to_string());
+            }
+        }
+    }
+    families.into_iter().collect()
+}
+
+async fn system_fonts_handler() -> Json<Value> {
+    let fonts = if let Some(cached) = SYSTEM_FONTS_CACHE.get() {
+        cached.clone()
+    } else {
+        let scanned = tokio::task::spawn_blocking(scan_system_fonts)
+            .await
+            .unwrap_or_default();
+        SYSTEM_FONTS_CACHE.get_or_init(|| scanned).clone()
+    };
+    Json(json!({ "fonts": fonts }))
 }
 
 async fn list_accounts_handler(State(state): State<ClientGatewayState>) -> Json<Value> {

@@ -7,6 +7,7 @@ export interface MdSelectOption {
   label: string
   description?: string
   badge?: string | number
+  previewFont?: string
 }
 
 const props = withDefaults(
@@ -261,7 +262,12 @@ const triggerClasses = computed(() => {
             @click="selectOption(opt)"
           >
             <div class="min-w-0 flex-1">
-              <div class="text-body-medium truncate">{{ opt.label }}</div>
+              <div
+                class="text-body-medium truncate"
+                :style="opt.previewFont ? { fontFamily: opt.previewFont } : undefined"
+              >
+                {{ opt.label }}
+              </div>
               <div v-if="opt.description" class="text-label-small text-on-surface-variant truncate">
                 {{ opt.description }}
               </div>
