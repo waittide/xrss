@@ -488,7 +488,7 @@ fn execute_plugin_route_sync(
                         globalThis.__XRSS_DONE__ = true;
                     })
                     .catch((err) => {
-                        globalThis.__XRSS_ERROR__ = String(err && err.stack ? err.stack : err);
+                        globalThis.__XRSS_ERROR__ = err && err.message ? (err.message + (err.stack ? '\n' + err.stack : '')) : String(err);
                         globalThis.__XRSS_DONE__ = true;
                     });
             })()
@@ -617,7 +617,7 @@ fn perform_plugin_http(
     if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(headers_json) {
         for (k, v) in map {
             if let (Ok(hn), Ok(hv)) = (
-                HeaderName::from_bytes(k.as_bytes()),
+                HeaderName::from_bytes(k.trim().to_ascii_lowercase().as_bytes()),
                 HeaderValue::from_str(&v),
             ) {
                 headers.insert(hn, hv);
