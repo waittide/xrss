@@ -5507,7 +5507,7 @@ dependencies = [
 
 [[package]]
 name = "xrss"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -5530,7 +5530,7 @@ dependencies = [
 
 [[package]]
 name = "xrss-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "argon2",
  "base64 0.23.1",

@@ -2,7 +2,7 @@
 
 [package]
 name = "xrss-app"
-version = "0.1.1"
+version = "0.1.2"
 description = "XRSS cross-platform Material You RSS reader client powered by Tauri v2"
 edition = "2024"
 license = "MIT"
