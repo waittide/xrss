@@ -671,21 +671,13 @@ async fn mark_feed_read_handler(
     Ok(Json(json!({ "updated": updated })))
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct WebEntryQueryParams {
-    #[serde(flatten)]
-    base: MinifluxEntryParams,
-    #[serde(default)]
-    proxy_media: bool,
-}
-
 async fn list_entries_handler(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,
-    Query(params): Query<WebEntryQueryParams>,
+    Query(params): Query<MinifluxEntryParams>,
 ) -> ApiResult<Json<Value>> {
-    let proxy_media = params.proxy_media;
-    let query = params.base.into_query(None, None)?;
+    let proxy_media = params.proxy_media.unwrap_or(false);
+    let query = params.into_query(None, None)?;
     let mut page = state.rss.query_entries(user.id, &query).await?;
     if proxy_media {
         for item in &mut page.entries {

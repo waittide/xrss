@@ -700,6 +700,7 @@ pub struct MinifluxEntryParams {
     pub category_id: Option<i64>,
     pub feed_id: Option<i64>,
     pub globally_visible: Option<bool>,
+    pub proxy_media: Option<bool>,
 }
 
 impl MinifluxEntryParams {

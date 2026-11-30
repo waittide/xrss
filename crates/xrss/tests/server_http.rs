@@ -211,6 +211,21 @@ async fn end_to_end_web_and_miniflux_v1_api() {
     assert_eq!(entries["total"], 2);
     let first_entry_id = entries["entries"][0]["id"].as_i64().unwrap();
 
+    // 7b. Regression test: Web API /api/v1/entries with numeric limit/offset & status query params
+    let web_entries: Value = client
+        .get(format!(
+            "{base}/api/v1/entries?status=unread&limit=50&offset=0"
+        ))
+        .bearer_auth(&jwt)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(web_entries["total"], 2);
+    assert_eq!(web_entries["entries"].as_array().unwrap().len(), 2);
+
     // 8. Star + mark read via /v1/entries
     let star_status = client
         .put(format!("{base}/v1/entries/{first_entry_id}/bookmark"))
