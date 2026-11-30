@@ -1,10 +1,11 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use axum::body::Body;
-use axum::extract::{Path as AxumPath, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, Request, State};
+use axum::handler::Handler;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
@@ -21,6 +22,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tower_http::cors::CorsLayer;
 use xrss_core::domain::rss::{CreateFeedInput, EntryQuery, EntryStatus, UpdateFeedInput};
+use xrss_core::infra::fonts::FsFontStore;
 use xrss_core::infra::security::constant_time_eq;
 use xrss_core::{AuthService, RssService, RssStore, connect_and_init};
 
@@ -44,6 +46,9 @@ struct EmbeddedClientWebAssets;
 pub struct ClientGatewayState {
     pub accounts: AccountStore,
     pub app_icon: AppIconStore,
+    pub custom_fonts: Arc<FsFontStore>,
+    pub preferences_path: PathBuf,
+    pub preferences: Arc<tokio::sync::RwLock<serde_json::Map<String, Value>>>,
     pub local_rss: RssService,
     pub local_user_id: i64,
     pub remote: RemoteSyncClient,
@@ -103,6 +108,13 @@ pub async fn build_state(
     std::fs::create_dir_all(&data_dir)?;
     let accounts = AccountStore::load(&data_dir)?;
     let app_icon = AppIconStore::open(data_dir.join("app_icon"), icon_applier);
+    let custom_fonts = Arc::new(FsFontStore::new(data_dir.join("fonts")));
+    let preferences_path = data_dir.join("preferences.json");
+    let initial_prefs = std::fs::read(&preferences_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes).ok())
+        .unwrap_or_default();
+    let preferences = Arc::new(tokio::sync::RwLock::new(initial_prefs));
 
     let local_db_url = format!("sqlite:{}", data_dir.join("local.db").display());
     let db = connect_and_init(&local_db_url).await?;
@@ -127,6 +139,9 @@ pub async fn build_state(
     Ok(ClientGatewayState {
         accounts,
         app_icon,
+        custom_fonts,
+        preferences_path,
+        preferences,
         local_rss,
         local_user_id: local_user.id,
         remote,
@@ -139,7 +154,20 @@ pub async fn build_state(
 pub fn build_router(state: ClientGatewayState) -> Router {
     let api = Router::new()
         .route("/health", get(health_handler))
+        .route(
+            "/preferences",
+            get(get_preferences_handler).put(put_preferences_handler),
+        )
         .route("/system-fonts", get(system_fonts_handler))
+        .route(
+            "/custom-fonts",
+            get(list_custom_fonts_handler)
+                .post(upload_custom_font_handler.layer(DefaultBodyLimit::max(34 * 1024 * 1024))),
+        )
+        .route(
+            "/custom-fonts/{font_id}",
+            delete(delete_custom_font_handler),
+        )
         .route(
             "/app-icon",
             get(get_app_icon_handler).put(set_app_icon_handler),
@@ -203,6 +231,11 @@ pub fn build_router(state: ClientGatewayState) -> Router {
     Router::new()
         .nest("/_app/api", api)
         .route("/_app/icons/{icon_id}", get(local_icon_handler))
+        .route("/_app/fonts/sys/{font_id}", get(system_font_file_handler))
+        .route(
+            "/_app/fonts/custom/{font_id}",
+            get(custom_font_file_handler),
+        )
         .fallback(serve_client_spa)
         .with_state(state)
         .layer(CorsLayer::permissive())
@@ -335,33 +368,342 @@ async fn health_handler() -> Json<Value> {
     }))
 }
 
-static SYSTEM_FONTS_CACHE: OnceLock<Vec<String>> = OnceLock::new();
+const MAX_SYSTEM_FONT_FILE_BYTES: u64 = 48 * 1024 * 1024;
 
-fn scan_system_fonts() -> Vec<String> {
+#[derive(Debug, Clone)]
+struct SystemFontEntry {
+    id: String,
+    name: String,
+    path: PathBuf,
+    mime: &'static str,
+    css_format: &'static str,
+}
+
+static SYSTEM_FONTS_CACHE: OnceLock<Vec<SystemFontEntry>> = OnceLock::new();
+
+fn classify_font_extension(path: &Path) -> Option<(&'static str, &'static str)> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "ttf" => Some(("font/ttf", "truetype")),
+        "otf" => Some(("font/otf", "opentype")),
+        "woff" => Some(("font/woff", "woff")),
+        "woff2" => Some(("font/woff2", "woff2")),
+        _ => None,
+    }
+}
+
+fn is_non_text_font_family(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("emoji")
+        || lower.contains("clock")
+        || lower.contains("dingbat")
+        || lower.contains("webdings")
+        || lower.contains("wingdings")
+        || lower.contains("symbol")
+}
+
+fn scan_system_fonts() -> Vec<SystemFontEntry> {
     let mut db = fontdb::Database::new();
-    db.load_system_fonts();
-    let mut families = BTreeSet::new();
-    for face in db.faces() {
-        for (name, _) in &face.families {
-            let trimmed = name.trim();
-            if !trimmed.is_empty() && !trimmed.starts_with('.') {
-                families.insert(trimmed.to_string());
+    #[cfg(not(target_os = "android"))]
+    {
+        db.load_system_fonts();
+    }
+    #[cfg(target_os = "android")]
+    {
+        for dir in [
+            "/data/fonts/files",
+            "/system/fonts",
+            "/product/fonts",
+            "/system_ext/fonts",
+            "/vendor/fonts",
+        ] {
+            let p = Path::new(dir);
+            if p.is_dir() {
+                db.load_fonts_dir(p);
             }
         }
     }
-    families.into_iter().collect()
+
+    let mut best_by_family: BTreeMap<String, (u32, PathBuf, &'static str, &'static str)> =
+        BTreeMap::new();
+
+    for face in db.faces() {
+        let fontdb::Source::File(ref path) = face.source else {
+            continue;
+        };
+        let Some((mime, css_format)) = classify_font_extension(path) else {
+            continue;
+        };
+        if let Ok(meta) = std::fs::metadata(path)
+            && (!meta.is_file() || meta.len() == 0 || meta.len() > MAX_SYSTEM_FONT_FILE_BYTES)
+        {
+            continue;
+        }
+        let weight_penalty = face.weight.0.abs_diff(400) as u32;
+        let style_penalty = match face.style {
+            fontdb::Style::Normal => 0,
+            _ => 1000,
+        };
+        let stretch_penalty = match face.stretch {
+            fontdb::Stretch::Normal => 0,
+            _ => 200,
+        };
+        let score = weight_penalty + style_penalty + stretch_penalty;
+
+        for (raw_name, _) in &face.families {
+            let trimmed = raw_name.trim();
+            if trimmed.is_empty() || trimmed.starts_with('.') || is_non_text_font_family(trimmed) {
+                continue;
+            }
+            let replace = match best_by_family.get(trimmed) {
+                Some((prev_score, _, _, _)) => score < *prev_score,
+                None => true,
+            };
+            if replace {
+                best_by_family.insert(trimmed.to_string(), (score, path.clone(), mime, css_format));
+            }
+        }
+    }
+
+    best_by_family
+        .into_iter()
+        .enumerate()
+        .map(
+            |(idx, (name, (_score, path, mime, css_format)))| SystemFontEntry {
+                id: format!("sys-{idx}"),
+                name,
+                path,
+                mime,
+                css_format,
+            },
+        )
+        .collect()
+}
+
+async fn get_cached_system_fonts() -> &'static [SystemFontEntry] {
+    if let Some(cached) = SYSTEM_FONTS_CACHE.get() {
+        return cached.as_slice();
+    }
+    let scanned = tokio::task::spawn_blocking(scan_system_fonts)
+        .await
+        .unwrap_or_default();
+    SYSTEM_FONTS_CACHE.get_or_init(|| scanned).as_slice()
 }
 
 async fn system_fonts_handler() -> Json<Value> {
-    let fonts = if let Some(cached) = SYSTEM_FONTS_CACHE.get() {
-        cached.clone()
-    } else {
-        let scanned = tokio::task::spawn_blocking(scan_system_fonts)
-            .await
-            .unwrap_or_default();
-        SYSTEM_FONTS_CACHE.get_or_init(|| scanned).clone()
+    let entries = get_cached_system_fonts().await;
+    let fonts: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+    let detailed: Vec<Value> = entries
+        .iter()
+        .map(|e| {
+            json!({
+                "id": e.id,
+                "name": e.name,
+                "css_format": e.css_format,
+                "url": format!("/_app/fonts/sys/{}", e.id),
+            })
+        })
+        .collect();
+    Json(json!({
+        "fonts": fonts,
+        "entries": detailed,
+    }))
+}
+
+async fn system_font_file_handler(AxumPath(font_id): AxumPath<String>) -> Response {
+    let entries = get_cached_system_fonts().await;
+    let Some(entry) = entries.iter().find(|e| e.id == font_id) else {
+        return StatusCode::NOT_FOUND.into_response();
     };
-    Json(json!({ "fonts": fonts }))
+    let path = entry.path.clone();
+    let mime = entry.mime;
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => {
+            let mut res = bytes.into_response();
+            res.headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+            res.headers_mut().insert(
+                CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+            res
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn get_preferences_handler(State(state): State<ClientGatewayState>) -> Json<Value> {
+    let map = state.preferences.read().await;
+    Json(Value::Object(map.clone()))
+}
+
+async fn put_preferences_handler(
+    State(state): State<ClientGatewayState>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(patch) = body.as_object() else {
+        return err_resp(
+            StatusCode::BAD_REQUEST,
+            "preferences payload must be a JSON object",
+        );
+    };
+    let mut map = state.preferences.write().await;
+    for (k, v) in patch {
+        map.insert(k.clone(), v.clone());
+    }
+    let snapshot = map.clone();
+    drop(map);
+
+    let path = state.preferences_path.clone();
+    let payload = match serde_json::to_vec_pretty(&snapshot) {
+        Ok(b) => b,
+        Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let write_res = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, &payload)?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(())
+    })
+    .await;
+    match write_res {
+        Ok(Ok(())) => Json(Value::Object(snapshot)).into_response(),
+        Ok(Err(e)) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn list_custom_fonts_handler(State(state): State<ClientGatewayState>) -> Response {
+    match state.custom_fonts.list().await {
+        Ok(fonts) => {
+            let list: Vec<Value> = fonts
+                .into_iter()
+                .map(|f| {
+                    let css_format = match f.format {
+                        xrss_core::infra::fonts::FontFormat::Woff2 => "woff2",
+                        xrss_core::infra::fonts::FontFormat::Woff => "woff",
+                        xrss_core::infra::fonts::FontFormat::Otf => "opentype",
+                        xrss_core::infra::fonts::FontFormat::Ttf => "truetype",
+                    };
+                    json!({
+                        "id": f.id,
+                        "name": f.name,
+                        "file_name": f.file_name,
+                        "format": f.format,
+                        "css_format": css_format,
+                        "size_bytes": f.size_bytes,
+                        "url": format!("/_app/fonts/custom/{}", f.id),
+                    })
+                })
+                .collect();
+            Json(json!({ "fonts": list })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn upload_custom_font_handler(
+    State(state): State<ClientGatewayState>,
+    mut multipart: Multipart,
+) -> Response {
+    let mut custom_name: Option<String> = None;
+    let mut file_name: Option<String> = None;
+    let mut file_bytes: Option<Vec<u8>> = None;
+
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => match field.name() {
+                Some("name") => {
+                    if let Ok(t) = field.text().await {
+                        let trimmed = t.trim().to_string();
+                        if !trimmed.is_empty() {
+                            custom_name = Some(trimmed);
+                        }
+                    }
+                }
+                Some("file") => {
+                    file_name = field.file_name().map(str::to_string);
+                    match field.bytes().await {
+                        Ok(data) => file_bytes = Some(data.to_vec()),
+                        Err(e) => return err_resp(StatusCode::BAD_REQUEST, e),
+                    }
+                }
+                _ => {}
+            },
+            Ok(None) => break,
+            Err(e) => return err_resp(StatusCode::BAD_REQUEST, e),
+        }
+    }
+
+    let Some(bytes) = file_bytes else {
+        return err_resp(StatusCode::BAD_REQUEST, "missing multipart field 'file'");
+    };
+    match state
+        .custom_fonts
+        .add(
+            file_name.as_deref().unwrap_or("font.ttf"),
+            custom_name.as_deref(),
+            &bytes,
+        )
+        .await
+    {
+        Ok(f) => {
+            let css_format = match f.format {
+                xrss_core::infra::fonts::FontFormat::Woff2 => "woff2",
+                xrss_core::infra::fonts::FontFormat::Woff => "woff",
+                xrss_core::infra::fonts::FontFormat::Otf => "opentype",
+                xrss_core::infra::fonts::FontFormat::Ttf => "truetype",
+            };
+            (
+                StatusCode::CREATED,
+                Json(json!({
+                    "id": f.id,
+                    "name": f.name,
+                    "file_name": f.file_name,
+                    "format": f.format,
+                    "css_format": css_format,
+                    "size_bytes": f.size_bytes,
+                    "url": format!("/_app/fonts/custom/{}", f.id),
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn custom_font_file_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath(font_id): AxumPath<String>,
+) -> Response {
+    match state.custom_fonts.read_file(&font_id).await {
+        Ok((font, bytes)) => {
+            let mut res = bytes.into_response();
+            res.headers_mut().insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static(font.format.mime_type()),
+            );
+            res.headers_mut().insert(
+                CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+            res
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn delete_custom_font_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath(font_id): AxumPath<String>,
+) -> Response {
+    match state.custom_fonts.delete(&font_id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => err_resp(StatusCode::NOT_FOUND, e),
+    }
 }
 
 async fn get_app_icon_handler(State(state): State<ClientGatewayState>) -> Json<Value> {

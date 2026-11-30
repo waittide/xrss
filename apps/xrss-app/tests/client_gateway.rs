@@ -154,7 +154,7 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         .unwrap();
     assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
 
-    // 1b. System fonts endpoint returns valid JSON array
+    // 1b. System fonts endpoint returns both names and streamable entries
     let fonts_res: Value = http
         .get(format!("{base}/_app/api/system-fonts"))
         .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
@@ -165,6 +165,33 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         .await
         .unwrap();
     assert!(fonts_res["fonts"].is_array());
+    assert!(fonts_res["entries"].is_array());
+
+    // 1b2. Preferences GET / PUT roundtrip (persisted across random-port restarts)
+    let prefs_put: Value = http
+        .put(format!("{base}/_app/api/preferences"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({ "show_nav_labels": false, "ui_font": "serif" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(prefs_put["show_nav_labels"], false);
+    assert_eq!(prefs_put["ui_font"], "serif");
+
+    let prefs_get: Value = http
+        .get(format!("{base}/_app/api/preferences"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(prefs_get["show_nav_labels"], false);
+    assert_eq!(prefs_get["ui_font"], "serif");
 
     // 1c. App icon GET / PUT roundtrip
     let icon_get: Value = http
