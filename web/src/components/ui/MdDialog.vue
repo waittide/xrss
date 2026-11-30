@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted } from 'vue'
+
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    title?: string
+    maxWidth?: string
+  }>(),
+  {
+    maxWidth: 'max-w-lg',
+  },
+)
+
+const emit = defineEmits<{
+  close: []
+}>()
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && props.open) {
+    emit('close')
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim/50 backdrop-blur-[2px]"
+      @click.self="emit('close')"
+    >
+      <div
+        class="w-full rounded-corner-xl bg-surface-container-high text-on-surface shadow-elevation-3 p-6 max-h-[90vh] flex flex-col gap-4"
+        :class="maxWidth"
+      >
+        <div v-if="title" class="text-headline-small text-on-surface font-normal">
+          {{ title }}
+        </div>
+        <div class="overflow-y-auto flex-1 pr-0.5">
+          <slot />
+        </div>
+        <div v-if="$slots.actions" class="flex items-center justify-end gap-2 pt-2">
+          <slot name="actions" />
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
