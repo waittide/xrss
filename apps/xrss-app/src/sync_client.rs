@@ -29,6 +29,8 @@ pub struct ClientFeed {
     pub site_url: String,
     pub icon_url: Option<String>,
     pub unread_count: u64,
+    #[serde(default)]
+    pub crawler: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -551,6 +553,269 @@ impl RemoteSyncClient {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_feed(
+        &self,
+        account: &AccountRecord,
+        feed_id: &str,
+        title: Option<&str>,
+        feed_url: Option<&str>,
+        category_id: Option<&str>,
+        old_category_id: Option<&str>,
+        crawler: Option<bool>,
+    ) -> anyhow::Result<()> {
+        match account.kind {
+            AccountKind::Miniflux => {
+                let base = Self::miniflux_base(account);
+                let mut payload = serde_json::Map::new();
+                if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
+                    payload.insert("title".into(), json!(t.trim()));
+                }
+                if let Some(u) = feed_url.filter(|s| !s.trim().is_empty()) {
+                    payload.insert("feed_url".into(), json!(u.trim()));
+                }
+                if let Some(cid) = category_id.and_then(|s| s.parse::<i64>().ok()) {
+                    payload.insert("category_id".into(), json!(cid));
+                }
+                if let Some(c) = crawler {
+                    payload.insert("crawler".into(), json!(c));
+                }
+                let resp = self
+                    .apply_miniflux_auth(
+                        self.http(account)
+                            .put(format!("{base}/feeds/{feed_id}"))
+                            .json(&Value::Object(payload)),
+                        account,
+                    )
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Miniflux update feed failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::GoogleReader => {
+                let auth = self.greader_auth_header(account).await?;
+                let root = Self::greader_root(account);
+                let mut form: Vec<(&str, &str)> = vec![("ac", "edit"), ("s", feed_id)];
+                if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
+                    form.push(("t", t.trim()));
+                }
+                if let Some(cid) = category_id.filter(|s| !s.trim().is_empty()) {
+                    form.push(("a", cid));
+                }
+                if let Some(old_cid) = old_category_id.filter(|s| {
+                    !s.trim().is_empty() && category_id.is_some_and(|new_c| new_c != *s)
+                }) {
+                    form.push(("r", old_cid));
+                }
+                let resp = self
+                    .http(account)
+                    .post(format!("{root}/reader/api/0/subscription/edit"))
+                    .header("Authorization", auth)
+                    .form(&form)
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Google Reader edit feed failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::Fever => {
+                anyhow::bail!("Fever 协议为只读同步协议，不支持编辑订阅源")
+            }
+            AccountKind::Local => anyhow::bail!("local account handled by local engine"),
+        }
+    }
+
+    pub async fn delete_feed(&self, account: &AccountRecord, feed_id: &str) -> anyhow::Result<()> {
+        match account.kind {
+            AccountKind::Miniflux => {
+                let base = Self::miniflux_base(account);
+                let resp = self
+                    .apply_miniflux_auth(
+                        self.http(account).delete(format!("{base}/feeds/{feed_id}")),
+                        account,
+                    )
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Miniflux delete feed failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::GoogleReader => {
+                let auth = self.greader_auth_header(account).await?;
+                let root = Self::greader_root(account);
+                let resp = self
+                    .http(account)
+                    .post(format!("{root}/reader/api/0/subscription/edit"))
+                    .header("Authorization", auth)
+                    .form(&[("ac", "unsubscribe"), ("s", feed_id)])
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Google Reader unsubscribe failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::Fever => {
+                anyhow::bail!("Fever 协议为只读同步协议，不支持删除订阅源")
+            }
+            AccountKind::Local => anyhow::bail!("local account handled by local engine"),
+        }
+    }
+
+    pub async fn refresh_feed(&self, account: &AccountRecord, feed_id: &str) -> anyhow::Result<()> {
+        match account.kind {
+            AccountKind::Miniflux => {
+                let base = Self::miniflux_base(account);
+                let resp = self
+                    .apply_miniflux_auth(
+                        self.http(account)
+                            .put(format!("{base}/feeds/{feed_id}/refresh")),
+                        account,
+                    )
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Miniflux refresh feed failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::GoogleReader | AccountKind::Fever => self.refresh(account).await,
+            AccountKind::Local => anyhow::bail!("local account handled by local engine"),
+        }
+    }
+
+    pub async fn create_category(
+        &self,
+        account: &AccountRecord,
+        title: &str,
+    ) -> anyhow::Result<(String, String)> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            anyhow::bail!("分组名称不能为空");
+        }
+        match account.kind {
+            AccountKind::Miniflux => {
+                let base = Self::miniflux_base(account);
+                let resp = self
+                    .apply_miniflux_auth(
+                        self.http(account)
+                            .post(format!("{base}/categories"))
+                            .json(&json!({ "title": trimmed })),
+                        account,
+                    )
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Miniflux create category failed (HTTP {})", resp.status());
+                }
+                let val: Value = resp.json().await?;
+                let id = val["id"].as_i64().unwrap_or(0).to_string();
+                let name = val["title"].as_str().unwrap_or(trimmed).to_string();
+                Ok((id, name))
+            }
+            AccountKind::GoogleReader => {
+                Ok((format!("user/-/label/{trimmed}"), trimmed.to_string()))
+            }
+            AccountKind::Fever => {
+                anyhow::bail!("Fever 协议不支持新建分组")
+            }
+            AccountKind::Local => anyhow::bail!("local account handled by local engine"),
+        }
+    }
+
+    pub async fn update_category(
+        &self,
+        account: &AccountRecord,
+        category_id: &str,
+        title: &str,
+    ) -> anyhow::Result<()> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            anyhow::bail!("分组名称不能为空");
+        }
+        match account.kind {
+            AccountKind::Miniflux => {
+                let base = Self::miniflux_base(account);
+                let resp = self
+                    .apply_miniflux_auth(
+                        self.http(account)
+                            .put(format!("{base}/categories/{category_id}"))
+                            .json(&json!({ "title": trimmed })),
+                        account,
+                    )
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Miniflux rename category failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::GoogleReader => {
+                let auth = self.greader_auth_header(account).await?;
+                let root = Self::greader_root(account);
+                let dest = format!("user/-/label/{trimmed}");
+                let resp = self
+                    .http(account)
+                    .post(format!("{root}/reader/api/0/rename-tag"))
+                    .header("Authorization", auth)
+                    .form(&[("s", category_id), ("dest", dest.as_str())])
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Google Reader rename tag failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::Fever => anyhow::bail!("Fever 协议不支持重命名分组"),
+            AccountKind::Local => anyhow::bail!("local account handled by local engine"),
+        }
+    }
+
+    pub async fn delete_category(
+        &self,
+        account: &AccountRecord,
+        category_id: &str,
+    ) -> anyhow::Result<()> {
+        match account.kind {
+            AccountKind::Miniflux => {
+                let base = Self::miniflux_base(account);
+                let resp = self
+                    .apply_miniflux_auth(
+                        self.http(account)
+                            .delete(format!("{base}/categories/{category_id}")),
+                        account,
+                    )
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Miniflux delete category failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::GoogleReader => {
+                let auth = self.greader_auth_header(account).await?;
+                let root = Self::greader_root(account);
+                let resp = self
+                    .http(account)
+                    .post(format!("{root}/reader/api/0/disable-tag"))
+                    .header("Authorization", auth)
+                    .form(&[("s", category_id)])
+                    .send()
+                    .await?;
+                if !resp.status().is_success() {
+                    anyhow::bail!("Google Reader disable tag failed (HTTP {})", resp.status());
+                }
+                Ok(())
+            }
+            AccountKind::Fever => anyhow::bail!("Fever 协议不支持删除分组"),
+            AccountKind::Local => anyhow::bail!("local account handled by local engine"),
+        }
+    }
+
     pub async fn fetch_full_content(
         &self,
         account: &AccountRecord,
@@ -653,6 +918,7 @@ impl RemoteSyncClient {
                 site_url: f["site_url"].as_str().unwrap_or_default().to_string(),
                 icon_url: None,
                 unread_count: u,
+                crawler: f["crawler"].as_bool().unwrap_or(false),
             });
         }
 
@@ -829,6 +1095,7 @@ impl RemoteSyncClient {
                 site_url: f["site_url"].as_str().unwrap_or_default().to_string(),
                 icon_url: None,
                 unread_count: u,
+                crawler: false,
             });
         }
 
@@ -1062,6 +1329,7 @@ impl RemoteSyncClient {
                 site_url: s["htmlUrl"].as_str().unwrap_or_default().to_string(),
                 icon_url: None,
                 unread_count: u,
+                crawler: false,
             });
         }
 

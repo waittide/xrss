@@ -211,6 +211,67 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         .await
         .unwrap();
     assert_eq!(sub_resp.status(), StatusCode::CREATED);
+    let local_feed_id = sub_resp.json::<Value>().await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 2a. Create category, rename category, move & edit feed, refresh single feed, delete category
+    let cat_created: Value = http
+        .post(format!("{base}/_app/api/accounts/local/categories"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({ "title": "Tech" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let cat_id = cat_created["id"].as_str().unwrap().to_string();
+
+    let cat_renamed: Value = http
+        .put(format!(
+            "{base}/_app/api/accounts/local/categories/{cat_id}"
+        ))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({ "title": "Engineering" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cat_renamed["title"], "Engineering");
+
+    let feed_updated: Value = http
+        .put(format!(
+            "{base}/_app/api/accounts/local/feeds/{local_feed_id}"
+        ))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({
+            "title": "Renamed Blog",
+            "category_id": cat_id,
+            "crawler": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(feed_updated["title"], "Renamed Blog");
+    assert_eq!(feed_updated["crawler"], true);
+
+    let feed_refreshed = http
+        .post(format!(
+            "{base}/_app/api/accounts/local/feeds/{local_feed_id}/refresh"
+        ))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(feed_refreshed, StatusCode::OK);
 
     let local_entries: Value = http
         .get(format!("{base}/_app/api/accounts/local/entries"))

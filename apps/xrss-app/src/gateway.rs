@@ -9,7 +9,7 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tower_http::cors::CorsLayer;
-use xrss_core::domain::rss::{CreateFeedInput, EntryQuery, EntryStatus};
+use xrss_core::domain::rss::{CreateFeedInput, EntryQuery, EntryStatus, UpdateFeedInput};
 use xrss_core::infra::security::constant_time_eq;
 use xrss_core::{AuthService, RssService, RssStore, connect_and_init};
 
@@ -173,11 +173,19 @@ pub fn build_router(state: ClientGatewayState) -> Router {
         .route("/accounts/{account_id}/feeds", post(create_feed_handler))
         .route(
             "/accounts/{account_id}/feeds/{feed_id}",
-            delete(delete_feed_handler),
+            put(update_feed_handler).delete(delete_feed_handler),
+        )
+        .route(
+            "/accounts/{account_id}/feeds/{feed_id}/refresh",
+            post(refresh_feed_handler),
         )
         .route(
             "/accounts/{account_id}/categories",
             post(create_category_handler),
+        )
+        .route(
+            "/accounts/{account_id}/categories/{category_id}",
+            put(update_category_handler).delete(delete_category_handler),
         )
         .route(
             "/accounts/{account_id}/opml/export",
@@ -509,6 +517,7 @@ async fn local_sidebar(state: &ClientGatewayState) -> anyhow::Result<ClientSideb
                 site_url: f.site_url,
                 icon_url: f.icon_id.map(|id| format!("/_app/icons/{id}")),
                 unread_count: u,
+                crawler: f.crawler,
             }
         })
         .collect();
@@ -860,52 +869,214 @@ async fn create_feed_handler(
     }
 }
 
+#[derive(Deserialize, Default)]
+struct ClientUpdateFeedPayload {
+    title: Option<String>,
+    feed_url: Option<String>,
+    category_id: Option<String>,
+    old_category_id: Option<String>,
+    crawler: Option<bool>,
+}
+
+async fn update_feed_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath((account_id, feed_id)): AxumPath<(String, String)>,
+    Json(body): Json<ClientUpdateFeedPayload>,
+) -> Response {
+    let acc = match resolve_account(&state, &account_id).await {
+        Ok(a) => a,
+        Err(r) => return *r,
+    };
+    if acc.kind == AccountKind::Local {
+        let Ok(fid) = feed_id.parse::<i64>() else {
+            return err_resp(StatusCode::BAD_REQUEST, "invalid feed_id");
+        };
+        let input = UpdateFeedInput {
+            title: body.title.filter(|s| !s.trim().is_empty()),
+            feed_url: body.feed_url.filter(|s| !s.trim().is_empty()),
+            category_id: body
+                .category_id
+                .as_deref()
+                .and_then(|s| s.parse::<i64>().ok()),
+            crawler: body.crawler,
+            ..Default::default()
+        };
+        return match state
+            .local_rss
+            .update_feed(state.local_user_id, fid, input)
+            .await
+        {
+            Ok(feed) => Json(json!({
+                "id": feed.id.to_string(),
+                "title": feed.title,
+                "feed_url": feed.feed_url,
+                "category_id": feed.category_id.to_string(),
+                "crawler": feed.crawler,
+            }))
+            .into_response(),
+            Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+        };
+    }
+    match state
+        .remote
+        .update_feed(
+            &acc,
+            &feed_id,
+            body.title.as_deref(),
+            body.feed_url.as_deref(),
+            body.category_id.as_deref(),
+            body.old_category_id.as_deref(),
+            body.crawler,
+        )
+        .await
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn refresh_feed_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath((account_id, feed_id)): AxumPath<(String, String)>,
+) -> Response {
+    let acc = match resolve_account(&state, &account_id).await {
+        Ok(a) => a,
+        Err(r) => return *r,
+    };
+    if acc.kind == AccountKind::Local {
+        let Ok(fid) = feed_id.parse::<i64>() else {
+            return err_resp(StatusCode::BAD_REQUEST, "invalid feed_id");
+        };
+        return match state.local_rss.refresh_feed(state.local_user_id, fid).await {
+            Ok(new_entries) => Json(json!({ "new_entries": new_entries })).into_response(),
+            Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
+        };
+    }
+    match state.remote.refresh_feed(&acc, &feed_id).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
 async fn delete_feed_handler(
     State(state): State<ClientGatewayState>,
     AxumPath((account_id, feed_id)): AxumPath<(String, String)>,
 ) -> Response {
-    if account_id != LOCAL_ACCOUNT_ID {
-        return err_resp(
-            StatusCode::BAD_REQUEST,
-            "deleting feeds is currently supported on Local accounts",
-        );
-    }
-    let Ok(fid) = feed_id.parse::<i64>() else {
-        return err_resp(StatusCode::BAD_REQUEST, "invalid feed_id");
+    let acc = match resolve_account(&state, &account_id).await {
+        Ok(a) => a,
+        Err(r) => return *r,
     };
-    match state.local_rss.delete_feed(state.local_user_id, fid).await {
+    if acc.kind == AccountKind::Local {
+        let Ok(fid) = feed_id.parse::<i64>() else {
+            return err_resp(StatusCode::BAD_REQUEST, "invalid feed_id");
+        };
+        return match state.local_rss.delete_feed(state.local_user_id, fid).await {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => err_resp(StatusCode::NOT_FOUND, e),
+        };
+    }
+    match state.remote.delete_feed(&acc, &feed_id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => err_resp(StatusCode::NOT_FOUND, e),
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
 
 #[derive(Deserialize)]
-struct CreateCatPayload {
+struct CategoryPayload {
     title: String,
 }
 
 async fn create_category_handler(
     State(state): State<ClientGatewayState>,
     AxumPath(account_id): AxumPath<String>,
-    Json(body): Json<CreateCatPayload>,
+    Json(body): Json<CategoryPayload>,
 ) -> Response {
-    if account_id != LOCAL_ACCOUNT_ID {
-        return err_resp(
-            StatusCode::BAD_REQUEST,
-            "creating categories is supported on Local accounts",
-        );
+    let acc = match resolve_account(&state, &account_id).await {
+        Ok(a) => a,
+        Err(r) => return *r,
+    };
+    if acc.kind == AccountKind::Local {
+        return match state
+            .local_rss
+            .create_category(state.local_user_id, &body.title, false)
+            .await
+        {
+            Ok(cat) => (
+                StatusCode::CREATED,
+                Json(json!({ "id": cat.id.to_string(), "title": cat.title })),
+            )
+                .into_response(),
+            Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+        };
     }
-    match state
-        .local_rss
-        .create_category(state.local_user_id, &body.title, false)
-        .await
-    {
-        Ok(cat) => (
+    match state.remote.create_category(&acc, &body.title).await {
+        Ok((id, title)) => (
             StatusCode::CREATED,
-            Json(json!({ "id": cat.id.to_string(), "title": cat.title })),
+            Json(json!({ "id": id, "title": title })),
         )
             .into_response(),
-        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn update_category_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath((account_id, category_id)): AxumPath<(String, String)>,
+    Json(body): Json<CategoryPayload>,
+) -> Response {
+    let acc = match resolve_account(&state, &account_id).await {
+        Ok(a) => a,
+        Err(r) => return *r,
+    };
+    if acc.kind == AccountKind::Local {
+        let Ok(cid) = category_id.parse::<i64>() else {
+            return err_resp(StatusCode::BAD_REQUEST, "invalid category_id");
+        };
+        return match state
+            .local_rss
+            .update_category(state.local_user_id, cid, Some(body.title), None)
+            .await
+        {
+            Ok(cat) => {
+                Json(json!({ "id": cat.id.to_string(), "title": cat.title })).into_response()
+            }
+            Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+        };
+    }
+    match state
+        .remote
+        .update_category(&acc, &category_id, &body.title)
+        .await
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn delete_category_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath((account_id, category_id)): AxumPath<(String, String)>,
+) -> Response {
+    let acc = match resolve_account(&state, &account_id).await {
+        Ok(a) => a,
+        Err(r) => return *r,
+    };
+    if acc.kind == AccountKind::Local {
+        let Ok(cid) = category_id.parse::<i64>() else {
+            return err_resp(StatusCode::BAD_REQUEST, "invalid category_id");
+        };
+        return match state
+            .local_rss
+            .delete_category(state.local_user_id, cid)
+            .await
+        {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+        };
+    }
+    match state.remote.delete_category(&acc, &category_id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
 
