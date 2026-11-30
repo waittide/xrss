@@ -10,12 +10,12 @@ import {
   LuPlus,
   LuRefreshCw,
   LuRss,
+  LuSearch,
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import {
   MdButton,
   MdCard,
-  MdChip,
   MdDialog,
   MdEmptyState,
   MdIconButton,
@@ -35,6 +35,7 @@ const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
 
 const filterCategoryId = ref<number | undefined>(undefined)
+const feedSearch = ref('')
 
 // Add Feed dialog state
 const addOpen = ref(false)
@@ -77,9 +78,30 @@ const categoryOptions = computed(() =>
   })),
 )
 
+const filterCategoryOptions = computed(() => [
+  {
+    value: 'all',
+    label: t('reader.allFeeds'),
+    badge: rss.feeds.length,
+  },
+  ...rss.categories.map((cat) => ({
+    value: String(cat.id),
+    label: cat.title,
+    badge: cat.feed_count,
+  })),
+])
+
 const visibleFeeds = computed(() => {
-  if (!filterCategoryId.value) return rss.feeds
-  return rss.feeds.filter((f) => f.category_id === filterCategoryId.value)
+  const q = feedSearch.value.trim().toLowerCase()
+  return rss.feeds.filter((f) => {
+    if (filterCategoryId.value && f.category_id !== filterCategoryId.value) return false
+    if (!q) return true
+    return (
+      f.title.toLowerCase().includes(q) ||
+      f.feed_url.toLowerCase().includes(q) ||
+      f.category_title.toLowerCase().includes(q)
+    )
+  })
 })
 
 function selectDiscovered(item: DiscoveredFeedDto): void {
@@ -226,19 +248,29 @@ async function handleDeleteFeed(feed: FeedDto): Promise<void> {
         </div>
       </div>
 
-      <!-- Category filter chips -->
-      <div v-if="rss.categories.length" class="flex flex-wrap gap-2">
-        <MdChip :selected="!filterCategoryId" @click="filterCategoryId = undefined">
-          {{ t('reader.allFeeds') }} ({{ rss.feeds.length }})
-        </MdChip>
-        <MdChip
-          v-for="cat in rss.categories"
-          :key="cat.id"
-          :selected="filterCategoryId === cat.id"
-          @click="filterCategoryId = cat.id"
-        >
-          {{ cat.title }} ({{ cat.feed_count }})
-        </MdChip>
+      <!-- Single-row Category Select & Search Bar -->
+      <div v-if="rss.categories.length || rss.feeds.length" class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <MdSelect
+          v-if="rss.categories.length"
+          :model-value="filterCategoryId ? String(filterCategoryId) : 'all'"
+          variant="pill"
+          class="w-full sm:w-64 shrink-0"
+          :searchable="rss.categories.length > 5"
+          :options="filterCategoryOptions"
+          @update:model-value="(v) => (filterCategoryId = v === 'all' ? undefined : Number(v))"
+        />
+
+        <div class="relative flex-1 min-w-0">
+          <LuSearch
+            class="size-4 text-on-surface-variant absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+          />
+          <input
+            v-model="feedSearch"
+            type="search"
+            :placeholder="t('reader.searchPlaceholder')"
+            class="w-full h-9 pl-10 pr-4 rounded-corner-full bg-surface-container-high text-body-medium text-on-surface placeholder:text-on-surface-variant outline-none border border-transparent focus:border-primary"
+          />
+        </div>
       </div>
 
       <!-- Feed list -->

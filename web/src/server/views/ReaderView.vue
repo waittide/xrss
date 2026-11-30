@@ -15,7 +15,7 @@ import {
   LuStar,
   LuTrash2,
 } from 'vue-icons-plus/lu'
-import { MdButton, MdChip, MdEmptyState, MdIconButton } from '@/components/ui'
+import { MdButton, MdEmptyState, MdIconButton, MdSelect } from '@/components/ui'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { EntryDto } from '@/types/api'
@@ -210,6 +210,19 @@ async function loadMore(): Promise<void> {
   await fetchEntries(true)
 }
 
+const readerCategoryOptions = computed(() => [
+  {
+    value: 'all',
+    label: t('reader.allFeeds'),
+    badge: rss.totalUnread > 0 ? rss.totalUnread : undefined,
+  },
+  ...rss.categories.map((cat) => ({
+    value: String(cat.id),
+    label: cat.title,
+    badge: cat.unread_count > 0 ? cat.unread_count : undefined,
+  })),
+])
+
 function selectCategoryFilter(categoryId?: number): void {
   const query = categoryId ? { category_id: String(categoryId) } : {}
   void router.push({ name: props.mode, query })
@@ -285,26 +298,15 @@ function stripExcerpt(html: string): string {
           />
         </div>
 
-        <!-- Category quick filter chips -->
-        <div v-if="rss.categories.length > 1" class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          <MdChip
-            :selected="!activeCategoryId && !activeFeedId"
-            @click="selectCategoryFilter(undefined)"
-          >
-            {{ t('reader.allFeeds') }}
-          </MdChip>
-          <MdChip
-            v-for="cat in rss.categories"
-            :key="cat.id"
-            :selected="activeCategoryId === cat.id"
-            @click="selectCategoryFilter(cat.id)"
-          >
-            <span>{{ cat.title }}</span>
-            <span v-if="cat.unread_count > 0" class="text-label-small opacity-80">
-              {{ cat.unread_count }}
-            </span>
-          </MdChip>
-        </div>
+        <!-- Category filter dropdown (scales cleanly with many categories) -->
+        <MdSelect
+          v-if="rss.categories.length > 1"
+          :model-value="activeCategoryId ? String(activeCategoryId) : 'all'"
+          variant="pill"
+          :searchable="rss.categories.length > 5"
+          :options="readerCategoryOptions"
+          @update:model-value="(v) => selectCategoryFilter(v === 'all' ? undefined : Number(v))"
+        />
       </div>
 
       <!-- Entry list -->
