@@ -3,12 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   LuArrowLeft,
   LuBookOpen,
-  LuCheck,
   LuCheckCheck,
   LuChevronDown,
   LuChevronRight,
+  LuChevronUp,
+  LuChevronsDownUp,
+  LuChevronsUpDown,
   LuExternalLink,
-  LuFileText,
   LuInbox,
   LuLayers,
   LuPlus,
@@ -16,11 +17,8 @@ import {
   LuRss,
   LuSearch,
   LuSettings,
-  LuSparkles,
   LuStar,
   LuType,
-  LuVolume2,
-  LuVolumeX,
   LuX,
 } from 'vue-icons-plus/lu'
 import { MdConfirmHost, MdEmptyState, MdIconButton, MdSnackbarHost } from '@/components/ui'
@@ -28,6 +26,8 @@ import { useSnackbarStore } from '@/stores/snackbar'
 import { useThemeStore } from '@/stores/theme'
 import type { ClientEntryDto } from './api'
 import AccountModal from './components/AccountModal.vue'
+import ReadingBottomBar from './components/ReadingBottomBar.vue'
+import ReadYouFilterBar from './components/ReadYouFilterBar.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import SubscribeModal from './components/SubscribeModal.vue'
 import TypographyDialog from './components/TypographyDialog.vue'
@@ -40,12 +40,14 @@ const snackbar = useSnackbarStore()
 
 const mobilePane = ref<'feeds' | 'flow' | 'reading'>('flow')
 const collapsedCats = ref<Record<string, boolean>>({})
+const searchOpen = ref(false)
 const accountModalOpen = ref(false)
 const subscribeModalOpen = ref(false)
 const typographyOpen = ref(false)
 const settingsOpen = ref(false)
 const lightboxSrc = ref<string | null>(null)
 const speaking = ref(false)
+const fetchingFull = ref(false)
 
 onMounted(async () => {
   try {
@@ -70,6 +72,21 @@ onBeforeUnmount(() => {
   stopTts()
 })
 
+const allGroupsCollapsed = computed(
+  () =>
+    client.sidebar.categories.length > 0 &&
+    client.sidebar.categories.every((c) => Boolean(collapsedCats.value[c.id])),
+)
+
+function toggleAllGroups(): void {
+  const nextCollapsed = !allGroupsCollapsed.value
+  const map: Record<string, boolean> = {}
+  for (const c of client.sidebar.categories) {
+    map[c.id] = nextCollapsed
+  }
+  collapsedCats.value = map
+}
+
 const flowTitle = computed(() => {
   if (client.selectedFeedId) {
     const f = client.sidebar.feeds.find((x) => x.id === client.selectedFeedId)
@@ -79,17 +96,69 @@ const flowTitle = computed(() => {
     const c = client.sidebar.categories.find((x) => x.id === client.selectedCategoryId)
     if (c) return c.title
   }
-  if (client.filter === 'starred') return '星标文章'
-  if (client.filter === 'unread') return '未读文章'
+  if (client.filter === 'starred') return '星标'
+  if (client.filter === 'unread') return '未读'
   return '全部文章'
 })
+
+// Group entries by date label for ReadYou StickyHeader
+interface DateSection {
+  key: string
+  label: string
+  entries: ClientEntryDto[]
+}
+
+function dateBucket(iso: string): { key: string; label: string } {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return { key: 'unknown', label: '更早' }
+  const now = new Date()
+  const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`
+  const yest = new Date(now)
+  yest.setDate(now.getDate() - 1)
+  const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`
+  const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  if (key === todayKey) return { key, label: '今天' }
+  if (key === yestKey) return { key, label: '昨天' }
+  if (d.getFullYear() === now.getFullYear()) {
+    return { key, label: `${d.getMonth() + 1}月${d.getDate()}日` }
+  }
+  return { key, label: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日` }
+}
+
+const groupedEntries = computed<DateSection[]>(() => {
+  const sections: DateSection[] = []
+  const byKey = new Map<string, DateSection>()
+  for (const entry of client.entries) {
+    const { key, label } = dateBucket(entry.published_at)
+    let sec = byKey.get(key)
+    if (!sec) {
+      sec = { key, label, entries: [] }
+      byKey.set(key, sec)
+      sections.push(sec)
+    }
+    sec.entries.push(entry)
+  }
+  return sections
+})
+
+const currentEntryIndex = computed(() => {
+  if (!client.selectedEntry) return -1
+  return client.entries.findIndex((e) => e.id === client.selectedEntry?.id)
+})
+
+const prevEntry = computed(() =>
+  currentEntryIndex.value > 0 ? client.entries[currentEntryIndex.value - 1] ?? null : null,
+)
+const nextEntry = computed(() =>
+  currentEntryIndex.value >= 0 && currentEntryIndex.value + 1 < client.entries.length
+    ? client.entries[currentEntryIndex.value + 1] ?? null
+    : null,
+)
 
 const renderedArticleHtml = computed(() => {
   const entry = client.selectedEntry
   if (!entry) return ''
-  return client.readerPrefs.bionicReading
-    ? applyBionicReading(entry.content)
-    : entry.content
+  return client.readerPrefs.bionicReading ? applyBionicReading(entry.content) : entry.content
 })
 
 const articleStyle = computed(() => {
@@ -98,30 +167,35 @@ const articleStyle = computed(() => {
     p.fontFamily === 'serif'
       ? 'Georgia, "Noto Serif SC", "Songti SC", serif'
       : p.fontFamily === 'mono'
-        ? 'ui-monospace, SFMono-Regular, Menlo, monospace'
+        ? '"JetBrains Mono", ui-monospace, monospace'
         : 'var(--font-sans)'
+  const maxWidth =
+    p.maxWidth === 'narrow' ? '58ch' : p.maxWidth === 'wide' ? '82ch' : '68ch'
   return {
-    '--rss-font-size': `${p.fontSize}px`,
-    '--rss-line-height': String(p.lineHeight),
     fontFamily: family,
+    fontSize: `${p.fontSize}px`,
+    lineHeight: String(p.lineHeight),
+    maxWidth,
   }
-})
-
-const articleMaxWidthClass = computed(() => {
-  if (client.readerPrefs.maxWidth === 'narrow') return 'max-w-xl'
-  if (client.readerPrefs.maxWidth === 'wide') return 'max-w-4xl'
-  return 'max-w-2xl'
 })
 
 function feedsInCategory(catId: string) {
   return client.sidebar.feeds.filter((f) => f.category_id === catId)
 }
 
+function feedInitial(title: string): string {
+  const clean = title.trim()
+  return clean ? clean.slice(0, 1).toUpperCase() : 'R'
+}
+
 function toggleCategoryCollapse(catId: string): void {
   collapsedCats.value[catId] = !collapsedCats.value[catId]
 }
 
-async function selectScope(opts: { categoryId?: string | null; feedId?: string | null }): Promise<void> {
+async function selectScope(opts: {
+  categoryId?: string | null
+  feedId?: string | null
+}): Promise<void> {
   settingsOpen.value = false
   client.selectedCategoryId = opts.categoryId ?? null
   client.selectedFeedId = opts.feedId ?? null
@@ -161,11 +235,15 @@ async function handleToggleStar(entry: ClientEntryDto): Promise<void> {
 }
 
 async function handleFetchFull(entry: ClientEntryDto): Promise<void> {
+  if (fetchingFull.value) return
+  fetchingFull.value = true
   try {
     await client.fetchFullContent(entry)
     snackbar.show('已提取原文正文')
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    fetchingFull.value = false
   }
 }
 
@@ -187,6 +265,13 @@ async function handleMarkScopeRead(): Promise<void> {
   }
 }
 
+function toggleSearch(): void {
+  searchOpen.value = !searchOpen.value
+  if (!searchOpen.value && client.search) {
+    client.search = ''
+  }
+}
+
 function onProseClick(ev: MouseEvent): void {
   const target = ev.target as HTMLElement | null
   if (target && target.tagName === 'IMG') {
@@ -198,31 +283,6 @@ function onProseClick(ev: MouseEvent): void {
   }
 }
 
-function toggleTts(): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    snackbar.show('当前平台不支持系统语音朗读', 'error')
-    return
-  }
-  if (speaking.value) {
-    stopTts()
-    return
-  }
-  const entry = client.selectedEntry
-  if (!entry) return
-  const plain = `${entry.title}. ${htmlToPlainText(entry.content)}`
-  if (!plain.trim()) return
-  window.speechSynthesis.cancel()
-  const utter = new SpeechSynthesisUtterance(plain)
-  utter.onend = () => {
-    speaking.value = false
-  }
-  utter.onerror = () => {
-    speaking.value = false
-  }
-  speaking.value = true
-  window.speechSynthesis.speak(utter)
-}
-
 function stopTts(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel()
@@ -230,10 +290,45 @@ function stopTts(): void {
   speaking.value = false
 }
 
-function formatDate(iso: string): string {
+function toggleTts(): void {
+  if (speaking.value) {
+    stopTts()
+    return
+  }
+  const entry = client.selectedEntry
+  if (!entry) return
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    snackbar.show('当前平台不支持 Web Speech 朗读', 'error')
+    return
+  }
+  const text = `${entry.title}。${htmlToPlainText(entry.content)}`
+  const utter = new SpeechSynthesisUtterance(text)
+  utter.onend = () => {
+    speaking.value = false
+  }
+  utter.onerror = () => {
+    speaking.value = false
+  }
+  speaking.value = true
+  window.speechSynthesis.cancel()
+  window.speechSynthesis.speak(utter)
+}
+
+function formatShortTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+function formatFullDate(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   return d.toLocaleString(undefined, {
+    year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -244,16 +339,18 @@ function formatDate(iso: string): string {
 
 <template>
   <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-none">
-    <!-- COLUMN 1: Feeds Sidebar (ReadYou FeedsPage) -->
+    <!-- COLUMN 1: ReadYou FeedsPage Sidebar -->
     <aside
-      class="flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-68 lg:w-72 shrink-0 bg-surface-container border-r border-outline-variant/40 overflow-hidden"
+      class="flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-72 lg:w-76 shrink-0 bg-surface-container border-r border-outline-variant/35 overflow-hidden"
       :class="!settingsOpen && mobilePane === 'feeds' ? 'flex' : 'hidden sm:flex'"
     >
-      <!-- Sidebar Header -->
-      <div class="flex items-center justify-between gap-2 px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2.5 border-b border-outline-variant/30 mb-2">
+      <!-- Minimalist ReadYou Header (Brand + Refresh / Add Subscription / Settings) -->
+      <div
+        class="flex items-center justify-between gap-2 px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2.5 shrink-0"
+      >
         <div class="flex items-center gap-2.5 min-w-0">
           <div
-            class="size-9 rounded-corner-lg bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-elevation-1"
+            class="size-9 rounded-[14px] bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-elevation-1"
           >
             <LuRss class="size-4.5" />
           </div>
@@ -287,90 +384,114 @@ function formatDate(iso: string): string {
         </div>
       </div>
 
-      <!-- All Feeds Entry -->
-      <div class="px-2.5 pb-1">
+      <!-- Scrollable Feeds Body -->
+      <div class="flex-1 overflow-y-auto px-3.5 pb-6 flex flex-col gap-3">
+        <!-- ReadYou FeedsBanner (All Subscriptions Highlight Card) -->
         <button
           type="button"
-          class="w-full flex items-center justify-between gap-2 px-3.5 h-11 rounded-corner-full text-label-large transition-colors cursor-pointer"
+          class="w-full flex items-center justify-between gap-3 px-5 py-4 rounded-[28px] transition-colors cursor-pointer text-left"
           :class="
-            !client.selectedCategoryId && !client.selectedFeedId
-              ? 'bg-secondary-container text-on-secondary-container font-medium'
-              : 'text-on-surface hover:bg-on-surface/6'
+            !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
+              ? 'bg-primary-container text-on-primary-container'
+              : 'bg-surface-container-low text-on-surface hover:bg-surface-container-high'
           "
           @click="selectScope({ categoryId: null, feedId: null })"
         >
-          <span class="flex items-center gap-2.5">
-            <LuLayers class="size-4.5" />
-            <span>全部订阅</span>
-          </span>
-          <span
-            v-if="client.sidebar.total_unread > 0"
-            class="px-2 py-0.5 rounded-corner-full bg-primary text-on-primary text-label-small"
-          >
-            {{ client.sidebar.total_unread }}
-          </span>
+          <div class="flex items-center gap-3.5 min-w-0">
+            <LuLayers class="size-5 shrink-0" />
+            <div class="min-w-0">
+              <div class="text-title-medium font-medium leading-tight">全部订阅</div>
+              <div class="text-body-small opacity-80 mt-0.5">
+                {{
+                  client.sidebar.total_unread > 0
+                    ? `${client.sidebar.total_unread} 篇未读`
+                    : `${client.sidebar.feeds.length} 个订阅源`
+                }}
+              </div>
+            </div>
+          </div>
+          <LuChevronRight class="size-4.5 opacity-70 shrink-0" />
         </button>
-      </div>
 
-      <!-- Categories & Feeds Tree -->
-      <div class="flex-1 overflow-y-auto px-2.5 py-1.5 flex flex-col gap-1 pb-20 sm:pb-4">
+        <!-- Groups Section Title + Expand/Collapse All -->
+        <div
+          v-if="client.sidebar.categories.length"
+          class="flex items-center justify-between px-2 pt-1"
+        >
+          <span class="text-label-large text-primary font-medium">订阅分组</span>
+          <MdIconButton
+            size="sm"
+            :title="allGroupsCollapsed ? '全部展开' : '全部折叠'"
+            @click="toggleAllGroups"
+          >
+            <LuChevronsUpDown v-if="allGroupsCollapsed" class="size-4" />
+            <LuChevronsDownUp v-else class="size-4" />
+          </MdIconButton>
+        </div>
+
+        <!-- ReadYou GroupWithFeedsContainer Cards (Shape32 -> rounded-[28px]) -->
         <div
           v-for="cat in client.sidebar.categories"
           :key="cat.id"
-          class="flex flex-col gap-0.5"
+          class="rounded-[28px] bg-surface-container-low overflow-hidden transition-colors"
         >
+          <!-- Group Header Row -->
           <div
-            class="flex items-center gap-1 h-10 px-2 rounded-corner-full transition-colors"
+            class="flex items-center justify-between gap-2 px-5 py-4 cursor-pointer transition-colors"
             :class="
-              client.selectedCategoryId === cat.id && !client.selectedFeedId
-                ? 'bg-secondary-container text-on-secondary-container font-medium'
-                : 'text-on-surface hover:bg-on-surface/6'
+              !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId
+                ? 'bg-secondary-container/75 text-on-secondary-container'
+                : 'text-on-surface hover:bg-on-surface/5'
             "
+            @click="selectScope({ categoryId: cat.id, feedId: null })"
           >
-            <button
-              type="button"
-              class="size-7 flex items-center justify-center rounded-corner-full hover:bg-on-surface/8 cursor-pointer shrink-0"
-              @click="toggleCategoryCollapse(cat.id)"
-            >
-              <LuChevronRight v-if="collapsedCats[cat.id]" class="size-4" />
-              <LuChevronDown v-else class="size-4" />
-            </button>
-            <button
-              type="button"
-              class="flex-1 flex items-center justify-between gap-2 min-w-0 text-left text-label-large cursor-pointer pr-2"
-              @click="selectScope({ categoryId: cat.id, feedId: null })"
-            >
-              <span class="truncate">{{ cat.title }}</span>
-              <span v-if="cat.unread_count > 0" class="text-label-small opacity-75 shrink-0">
+            <span class="text-title-medium font-medium truncate flex-1">{{ cat.title }}</span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span
+                v-if="cat.unread_count > 0"
+                class="text-label-medium font-medium opacity-80"
+              >
                 {{ cat.unread_count }}
               </span>
-            </button>
+              <button
+                type="button"
+                class="size-6 rounded-corner-full bg-surface-container-high text-on-secondary-container flex items-center justify-center hover:brightness-95 transition cursor-pointer"
+                :title="collapsedCats[cat.id] ? '展开' : '折叠'"
+                @click.stop="toggleCategoryCollapse(cat.id)"
+              >
+                <LuChevronDown v-if="collapsedCats[cat.id]" class="size-4" />
+                <LuChevronUp v-else class="size-4" />
+              </button>
+            </div>
           </div>
 
-          <div v-if="!collapsedCats[cat.id]" class="flex flex-col gap-0.5 pl-4">
+          <!-- Feeds Inside Group Container -->
+          <div
+            v-if="!collapsedCats[cat.id] && feedsInCategory(cat.id).length"
+            class="px-2.5 pb-2.5 flex flex-col gap-0.5"
+          >
             <button
               v-for="feed in feedsInCategory(cat.id)"
               :key="feed.id"
               type="button"
-              class="flex items-center justify-between gap-2 h-9 px-3 rounded-corner-full text-body-medium transition-colors cursor-pointer"
+              class="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[18px] text-left transition-colors cursor-pointer"
               :class="
-                client.selectedFeedId === feed.id
-                  ? 'bg-primary-container text-on-primary-container font-medium'
-                  : 'text-on-surface-variant hover:bg-on-surface/6'
+                !settingsOpen && client.selectedFeedId === feed.id
+                  ? 'bg-secondary-container text-on-secondary-container font-medium'
+                  : 'text-on-surface-variant hover:bg-on-surface/5 hover:text-on-surface'
               "
               @click="selectScope({ categoryId: cat.id, feedId: feed.id })"
             >
-              <span class="flex items-center gap-2 min-w-0">
-                <img
-                  v-if="feed.icon_url"
-                  :src="feed.icon_url"
-                  alt=""
-                  class="size-4 rounded-corner-xs shrink-0 object-cover"
-                />
-                <LuRss v-else class="size-3.5 shrink-0 opacity-70" />
-                <span class="truncate">{{ feed.title }}</span>
+              <span
+                class="size-6 rounded-corner-full bg-primary-container/75 text-on-primary-container text-label-small font-semibold flex items-center justify-center shrink-0"
+              >
+                {{ feedInitial(feed.title) }}
               </span>
-              <span v-if="feed.unread_count > 0" class="text-label-small shrink-0 opacity-80">
+              <span class="text-body-medium truncate flex-1">{{ feed.title }}</span>
+              <span
+                v-if="feed.unread_count > 0"
+                class="px-2 py-0.5 rounded-corner-full bg-surface-container-highest text-on-surface-variant text-label-small shrink-0"
+              >
                 {{ feed.unread_count }}
               </span>
             </button>
@@ -379,32 +500,46 @@ function formatDate(iso: string): string {
       </div>
     </aside>
 
-    <!-- FULL-PAGE SETTINGS VIEW -->
+    <!-- FULL-PAGE READYOU SETTINGS VIEW -->
     <SettingsPage
       v-if="settingsOpen"
       @back="settingsOpen = false"
       @add-account="accountModalOpen = true"
     />
 
-    <!-- COLUMN 2: Flow Article Stream (ReadYou FlowPage) -->
+    <!-- COLUMN 2: ReadYou FlowPage Article Stream -->
     <section
       v-if="!settingsOpen"
-      class="flex-1 min-h-0 flex-col w-full lg:w-[390px] xl:w-[420px] lg:flex-none shrink-0 bg-surface-container-low border-r border-outline-variant/40 overflow-hidden"
+      class="flex-1 min-h-0 flex-col w-full lg:w-[400px] xl:w-[430px] lg:flex-none shrink-0 bg-surface border-r border-outline-variant/35 overflow-hidden"
       :class="[
         mobilePane === 'flow' ? 'flex' : 'hidden',
         client.selectedEntry ? 'sm:hidden lg:flex' : 'sm:flex',
       ]"
     >
-      <!-- Flow Header -->
-      <div class="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-outline-variant/35">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <MdIconButton class="sm:hidden" @click="mobilePane = 'feeds'">
-              <LuRss class="size-5" />
+      <!-- ReadYou Flow TopBar -->
+      <header
+        class="flex flex-col gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2.5 border-b border-outline-variant/30 bg-surface-container-low shrink-0"
+      >
+        <div class="flex items-center justify-between gap-1.5 min-h-11">
+          <div class="flex items-center gap-1 min-w-0">
+            <MdIconButton class="sm:hidden" title="订阅列表" @click="mobilePane = 'feeds'">
+              <LuArrowLeft class="size-5" />
             </MdIconButton>
-            <h1 class="text-title-large font-medium text-on-surface truncate">{{ flowTitle }}</h1>
+            <div class="min-w-0 pl-1">
+              <h1 class="text-title-large font-medium text-on-surface truncate leading-tight">
+                {{ flowTitle }}
+              </h1>
+            </div>
           </div>
+
           <div class="flex items-center gap-0.5 shrink-0">
+            <MdIconButton
+              :active="searchOpen"
+              title="搜索文章"
+              @click="toggleSearch"
+            >
+              <LuSearch class="size-5" />
+            </MdIconButton>
             <MdIconButton title="全部标记已读" @click="handleMarkScopeRead">
               <LuCheckCheck class="size-5" />
             </MdIconButton>
@@ -419,127 +554,119 @@ function formatDate(iso: string): string {
           </div>
         </div>
 
-        <!-- ReadYou Signature 3-Way Filter Segmented Bar -->
-        <div class="grid grid-cols-3 p-1 rounded-corner-full bg-surface-container-high gap-1">
-          <button
-            type="button"
-            class="flex items-center justify-center gap-1.5 h-8 rounded-corner-full text-label-large transition-colors cursor-pointer"
-            :class="
-              client.filter === 'starred'
-                ? 'bg-secondary-container text-on-secondary-container shadow-elevation-1'
-                : 'text-on-surface-variant hover:text-on-surface'
-            "
-            @click="setFilter('starred')"
-          >
-            <LuStar class="size-3.5" />
-            <span>星标</span>
-          </button>
-          <button
-            type="button"
-            class="flex items-center justify-center gap-1.5 h-8 rounded-corner-full text-label-large transition-colors cursor-pointer"
-            :class="
-              client.filter === 'unread'
-                ? 'bg-secondary-container text-on-secondary-container shadow-elevation-1'
-                : 'text-on-surface-variant hover:text-on-surface'
-            "
-            @click="setFilter('unread')"
-          >
-            <LuInbox class="size-3.5" />
-            <span>未读</span>
-          </button>
-          <button
-            type="button"
-            class="flex items-center justify-center gap-1.5 h-8 rounded-corner-full text-label-large transition-colors cursor-pointer"
-            :class="
-              client.filter === 'all'
-                ? 'bg-secondary-container text-on-secondary-container shadow-elevation-1'
-                : 'text-on-surface-variant hover:text-on-surface'
-            "
-            @click="setFilter('all')"
-          >
-            <LuBookOpen class="size-3.5" />
-            <span>全部</span>
-          </button>
-        </div>
-
-        <!-- Search Pill -->
+        <!-- Expandable Search Bar (ReadYou SearchBar) -->
         <div
-          class="flex items-center gap-2 h-9 px-3.5 rounded-corner-full bg-surface-container-high text-on-surface"
+          v-if="searchOpen"
+          class="flex items-center gap-2 h-10 px-3.5 rounded-corner-full bg-surface-container-high mx-1"
         >
           <LuSearch class="size-4 text-on-surface-variant shrink-0" />
           <input
             v-model="client.search"
             type="search"
-            placeholder="搜索文章..."
-            class="w-full bg-transparent text-body-medium outline-none placeholder:text-on-surface-variant/70"
+            placeholder="搜索标题、正文或作者..."
+            class="flex-1 bg-transparent text-body-medium text-on-surface placeholder:text-on-surface-variant outline-none min-w-0"
           />
+          <button
+            v-if="client.search"
+            type="button"
+            class="text-on-surface-variant hover:text-on-surface cursor-pointer"
+            @click="client.search = ''"
+          >
+            <LuX class="size-4" />
+          </button>
         </div>
-      </div>
+      </header>
 
-      <!-- Article Stream Cards -->
-      <div class="flex-1 overflow-y-auto p-2.5 flex flex-col gap-2 pb-20 sm:pb-4">
+      <!-- Scrollable Date-Grouped Article List -->
+      <div class="flex-1 overflow-y-auto pb-4">
         <div
           v-if="client.loadingEntries && !client.entries.length"
-          class="py-10 text-center text-body-medium text-on-surface-variant"
+          class="p-8 text-center text-body-medium text-on-surface-variant"
         >
           加载中...
         </div>
 
         <MdEmptyState
           v-else-if="!client.entries.length"
-          title="这里很安静"
-          description="点击「订阅」添加 RSS 源，或切换筛选器查看已读/全部文章。"
+          title="暂无文章"
+          description="点击顶部刷新或切换底部的星标 / 未读 / 全部筛选。"
         >
-          <template #icon><LuInbox class="size-7" /></template>
+          <template #icon><LuInbox class="size-6" /></template>
         </MdEmptyState>
 
-        <article
-          v-for="entry in client.entries"
-          :key="entry.id"
-          class="flex gap-3 p-3.5 rounded-corner-xl transition-all duration-150 cursor-pointer"
-          :class="[
-            client.selectedEntry?.id === entry.id
-              ? 'bg-secondary-container text-on-secondary-container'
-              : 'bg-surface hover:bg-surface-container-high',
-            entry.status === 'read' ? 'opacity-72' : '',
-          ]"
-          @click="handleOpenEntry(entry)"
-        >
-          <div class="flex-1 min-w-0 flex flex-col gap-1.5">
-            <div class="flex items-center gap-1.5 text-label-small text-on-surface-variant">
-              <span
-                v-if="entry.status === 'unread'"
-                class="size-2 rounded-corner-full bg-primary shrink-0"
-              />
-              <span class="truncate font-medium">{{ entry.feed_title }}</span>
-              <span class="shrink-0">· {{ formatDate(entry.published_at) }}</span>
-              <LuStar v-if="entry.starred" class="size-3 text-warning fill-current shrink-0 ml-auto" />
+        <template v-else>
+          <div v-for="section in groupedEntries" :key="section.key" class="flex flex-col">
+            <!-- ReadYou StickyHeader -->
+            <div
+              class="sticky top-0 z-10 px-6 pt-3 pb-1.5 bg-surface/95 backdrop-blur-xs text-label-large font-medium text-primary"
+            >
+              {{ section.label }}
             </div>
 
-            <h2
-              class="text-title-small text-on-surface line-clamp-2 leading-snug"
-              :class="entry.status === 'unread' ? 'font-semibold' : 'font-normal'"
-            >
-              {{ entry.title }}
-            </h2>
+            <!-- ReadYou ArticleItem Cards -->
+            <div class="px-2.5 flex flex-col gap-0.5">
+              <article
+                v-for="entry in section.entries"
+                :key="entry.id"
+                class="flex flex-col gap-1.5 px-3.5 py-3 rounded-[20px] cursor-pointer transition-colors"
+                :class="[
+                  client.selectedEntry?.id === entry.id
+                    ? 'bg-secondary-container/65'
+                    : 'hover:bg-on-surface/5',
+                  entry.status === 'read' && !entry.starred ? 'opacity-55' : 'opacity-100',
+                ]"
+                @click="handleOpenEntry(entry)"
+              >
+                <!-- Top Meta Row: Feed Name (tertiary) + Star + Time -->
+                <div class="flex items-center justify-between gap-2 text-label-medium">
+                  <span class="text-tertiary truncate pl-8.5">{{ entry.feed_title }}</span>
+                  <div class="flex items-center gap-1.5 shrink-0 text-on-surface-variant">
+                    <LuStar v-if="entry.starred" class="size-3.5 text-primary fill-current" />
+                    <span>{{ formatShortTime(entry.published_at) }}</span>
+                  </div>
+                </div>
 
-            <p class="text-body-small text-on-surface-variant line-clamp-2">
-              {{ htmlToPlainText(entry.content).slice(0, 110) }}
-            </p>
+                <!-- Main Row: Feed Icon + Title/Excerpt + Thumbnail -->
+                <div class="flex items-start gap-2.5">
+                  <span
+                    class="size-6 mt-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small font-semibold flex items-center justify-center shrink-0"
+                  >
+                    {{ feedInitial(entry.feed_title) }}
+                  </span>
+
+                  <div class="flex-1 min-w-0 flex flex-col gap-1">
+                    <h2
+                      class="text-title-medium text-on-surface leading-[1.35] line-clamp-2"
+                      :class="entry.status === 'unread' ? 'font-medium' : 'font-normal'"
+                    >
+                      {{ entry.title }}
+                    </h2>
+                    <p
+                      class="text-body-small text-on-surface-variant line-clamp-2 leading-relaxed"
+                    >
+                      {{ htmlToPlainText(entry.content).slice(0, 120) }}
+                    </p>
+                  </div>
+
+                  <img
+                    v-if="client.readerPrefs.showThumbnails && extractFirstImage(entry.content)"
+                    :src="extractFirstImage(entry.content)!"
+                    alt=""
+                    loading="lazy"
+                    class="size-20 rounded-[14px] object-cover shrink-0 bg-surface-container-highest"
+                  />
+                </div>
+              </article>
+            </div>
           </div>
-
-          <img
-            v-if="client.readerPrefs.showThumbnails && extractFirstImage(entry.content)"
-            :src="extractFirstImage(entry.content)!"
-            alt=""
-            loading="lazy"
-            class="size-20 rounded-corner-lg object-cover shrink-0 self-center bg-surface-container-highest"
-          />
-        </article>
+        </template>
       </div>
+
+      <!-- ReadYou Signature Bottom 3-Way FilterBar -->
+      <ReadYouFilterBar :model-value="client.filter" @update:model-value="setFilter" />
     </section>
 
-    <!-- COLUMN 3: Reading Pane (ReadYou ReadingPage) -->
+    <!-- COLUMN 3: ReadYou ReadingPage -->
     <main
       v-if="!settingsOpen"
       class="flex-1 min-w-0 min-h-0 flex-col bg-surface overflow-hidden select-text"
@@ -549,14 +676,14 @@ function formatDate(iso: string): string {
       ]"
     >
       <template v-if="client.selectedEntry">
-        <!-- Sticky MD3 Reading Toolbar -->
+        <!-- Minimalist ReadYou Reading TopBar -->
         <header
-          class="flex items-center justify-between gap-2 min-h-14 px-3.5 pt-[env(safe-area-inset-top)] border-b border-outline-variant/35 bg-surface-container-low shrink-0 select-none"
+          class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[env(safe-area-inset-top)] border-b border-outline-variant/25 bg-surface shrink-0 select-none"
         >
           <div class="flex items-center gap-1 min-w-0">
             <MdIconButton
               class="lg:hidden"
-              title="返回列表"
+              title="返回文章流"
               @click="
                 stopTts();
                 mobilePane = 'flow';
@@ -565,94 +692,60 @@ function formatDate(iso: string): string {
             >
               <LuArrowLeft class="size-5" />
             </MdIconButton>
-            <span class="text-label-large text-on-surface-variant truncate">
+            <span class="text-label-large text-on-surface-variant truncate pl-1">
               {{ client.selectedEntry.feed_title }}
             </span>
           </div>
 
           <div class="flex items-center gap-0.5 shrink-0">
-            <MdIconButton
-              :disabled="client.fetchingContent || !client.selectedEntry.url"
-              title="抓取全文 (Readability)"
-              @click="handleFetchFull(client.selectedEntry)"
-            >
-              <LuFileText
-                class="size-5"
-                :class="client.fetchingContent ? 'animate-pulse text-primary' : ''"
-              />
-            </MdIconButton>
-            <MdIconButton
-              :active="client.readerPrefs.bionicReading"
-              title="仿生阅读 (Bionic Reading)"
-              @click="client.readerPrefs.bionicReading = !client.readerPrefs.bionicReading"
-            >
-              <LuSparkles class="size-5" />
-            </MdIconButton>
-            <MdIconButton
-              :active="speaking"
-              title="大声朗读 (TTS)"
-              @click="toggleTts"
-            >
-              <LuVolumeX v-if="speaking" class="size-5" />
-              <LuVolume2 v-else class="size-5" />
-            </MdIconButton>
-            <MdIconButton title="阅读排版" @click="typographyOpen = true">
-              <LuType class="size-5" />
-            </MdIconButton>
-            <MdIconButton
-              :active="client.selectedEntry.starred"
-              title="星标"
-              @click="handleToggleStar(client.selectedEntry)"
-            >
-              <LuStar
-                class="size-5"
-                :class="client.selectedEntry.starred ? 'fill-current' : ''"
-              />
-            </MdIconButton>
-            <MdIconButton
-              :active="client.selectedEntry.status === 'read'"
-              title="切换已读/未读"
-              @click="handleToggleRead(client.selectedEntry)"
-            >
-              <LuCheck class="size-5" />
+            <MdIconButton title="排版设置" @click="typographyOpen = true">
+              <LuType class="size-4.5" />
             </MdIconButton>
             <a
               v-if="client.selectedEntry.url"
               :href="client.selectedEntry.url"
               target="_blank"
               rel="noopener noreferrer"
-              title="打开原文"
-              class="inline-flex size-10 items-center justify-center rounded-corner-full text-on-surface-variant hover:bg-on-surface/8"
+              title="在浏览器中打开原文"
+              class="size-10 inline-flex items-center justify-center rounded-corner-full text-on-surface-variant hover:bg-on-surface/8"
             >
-              <LuExternalLink class="size-5" />
+              <LuExternalLink class="size-4.5" />
             </a>
           </div>
         </header>
 
-        <!-- Article Canvas -->
-        <div class="flex-1 overflow-y-auto px-5 py-8 sm:px-10">
-          <div class="mx-auto flex flex-col gap-6" :class="articleMaxWidthClass">
-            <header class="flex flex-col gap-3 pb-5 border-b border-outline-variant/40">
+        <!-- Scrollable Immersive Article Body (ReadYou Metadata + Content) -->
+        <div class="flex-1 overflow-y-auto px-5 sm:px-10 py-6 sm:py-8">
+          <div class="mx-auto flex flex-col gap-5" :style="{ maxWidth: articleStyle.maxWidth }">
+            <!-- Metadata Block -->
+            <header class="flex flex-col gap-2.5 pb-4 border-b border-outline-variant/30">
+              <div class="flex flex-wrap items-center gap-2 text-label-medium text-on-surface-variant">
+                <span>{{ formatFullDate(client.selectedEntry.published_at) }}</span>
+                <span v-if="client.selectedEntry.author">· {{ client.selectedEntry.author }}</span>
+                <span v-if="client.selectedEntry.reading_time > 0">
+                  · 约 {{ client.selectedEntry.reading_time }} 分钟
+                </span>
+              </div>
+
               <a
-                :href="client.selectedEntry.url || '#'"
+                :href="client.selectedEntry.url || undefined"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-headline-medium font-medium text-on-surface hover:text-primary transition-colors leading-snug"
+                class="text-headline-medium sm:text-headline-large font-medium text-on-surface hover:text-primary transition-colors leading-snug"
               >
                 {{ client.selectedEntry.title }}
               </a>
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-body-small text-on-surface-variant">
-                <span class="px-2.5 py-0.5 rounded-corner-full bg-primary-container text-on-primary-container font-medium">
+
+              <div class="flex items-center gap-2 pt-0.5">
+                <span
+                  class="inline-flex items-center gap-1.5 px-3 py-1 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-medium font-medium"
+                >
                   {{ client.selectedEntry.feed_title }}
-                </span>
-                <span v-if="client.selectedEntry.author">{{ client.selectedEntry.author }}</span>
-                <span>· {{ formatDate(client.selectedEntry.published_at) }}</span>
-                <span v-if="client.selectedEntry.reading_time > 0">
-                  · {{ client.selectedEntry.reading_time }} min
                 </span>
               </div>
             </header>
 
+            <!-- Article Content -->
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div
               class="rss-prose [&_img]:cursor-zoom-in"
@@ -660,8 +753,55 @@ function formatDate(iso: string): string {
               @click="onProseClick"
               v-html="renderedArticleHtml"
             />
+
+            <!-- Previous / Next Article Navigation Cards -->
+            <div
+              v-if="prevEntry || nextEntry"
+              class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-6 mt-4 border-t border-outline-variant/30 select-none"
+            >
+              <button
+                v-if="prevEntry"
+                type="button"
+                class="flex flex-col gap-1 p-4 rounded-[20px] bg-surface-container-low hover:bg-surface-container-high text-left transition-colors cursor-pointer"
+                @click="handleOpenEntry(prevEntry)"
+              >
+                <span class="text-label-small text-primary">上一篇</span>
+                <span class="text-title-small text-on-surface line-clamp-2">
+                  {{ prevEntry.title }}
+                </span>
+              </button>
+              <div v-else class="hidden sm:block" />
+
+              <button
+                v-if="nextEntry"
+                type="button"
+                class="flex flex-col gap-1 p-4 rounded-[20px] bg-surface-container-low hover:bg-surface-container-high text-left sm:text-right transition-colors cursor-pointer"
+                @click="handleOpenEntry(nextEntry)"
+              >
+                <span class="text-label-small text-primary">下一篇</span>
+                <span class="text-title-small text-on-surface line-clamp-2">
+                  {{ nextEntry.title }}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
+
+        <!-- ReadYou Signature Reading BottomBar -->
+        <ReadingBottomBar
+          :is-unread="client.selectedEntry.status === 'unread'"
+          :is-starred="client.selectedEntry.starred"
+          :has-next="Boolean(nextEntry)"
+          :bionic-active="client.readerPrefs.bionicReading"
+          :speaking="speaking"
+          :fetching-full="fetchingFull"
+          @toggle-read="handleToggleRead(client.selectedEntry)"
+          @toggle-star="handleToggleStar(client.selectedEntry)"
+          @next-article="nextEntry && handleOpenEntry(nextEntry)"
+          @fetch-full="handleFetchFull(client.selectedEntry)"
+          @toggle-bionic="client.readerPrefs.bionicReading = !client.readerPrefs.bionicReading"
+          @toggle-tts="toggleTts"
+        />
       </template>
 
       <div v-else class="flex-1 flex items-center justify-center p-8 select-none">
@@ -674,55 +814,37 @@ function formatDate(iso: string): string {
       </div>
     </main>
 
-    <!-- Compact Mobile Bottom Bar -->
+    <!-- Mobile Bottom Bar (shown only on Feeds pane; Flow uses ReadYouFilterBar, Reading uses ReadingBottomBar) -->
     <nav
-      v-if="settingsOpen || mobilePane !== 'reading'"
-      class="shrink-0 flex sm:hidden items-center justify-around bg-surface-container border-t border-outline-variant/40 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+      v-if="!settingsOpen && mobilePane === 'feeds'"
+      class="shrink-0 flex sm:hidden items-center justify-around bg-surface-container border-t border-outline-variant/35 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
     >
       <button
         type="button"
-        class="flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer"
-        :class="!settingsOpen && mobilePane === 'feeds' ? 'text-on-surface' : 'text-on-surface-variant'"
-        @click="
-          settingsOpen = false;
-          mobilePane = 'feeds'
-        "
+        class="flex flex-col items-center gap-0.5 flex-1 py-0.5 cursor-pointer text-on-surface"
+        @click="mobilePane = 'feeds'"
       >
-        <span
-          class="px-5 py-1 rounded-corner-full"
-          :class="!settingsOpen && mobilePane === 'feeds' ? 'bg-secondary-container text-on-secondary-container' : ''"
-        >
+        <span class="px-5 py-1 rounded-corner-full bg-secondary-container text-on-secondary-container">
           <LuRss class="size-5" />
         </span>
-        <span class="text-label-small">订阅</span>
+        <span class="text-label-small font-medium">订阅</span>
       </button>
       <button
         type="button"
-        class="flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer"
-        :class="!settingsOpen && mobilePane === 'flow' ? 'text-on-surface' : 'text-on-surface-variant'"
-        @click="
-          settingsOpen = false;
-          mobilePane = 'flow'
-        "
+        class="flex flex-col items-center gap-0.5 flex-1 py-0.5 cursor-pointer text-on-surface-variant"
+        @click="mobilePane = 'flow'"
       >
-        <span
-          class="px-5 py-1 rounded-corner-full"
-          :class="!settingsOpen && mobilePane === 'flow' ? 'bg-secondary-container text-on-secondary-container' : ''"
-        >
+        <span class="px-5 py-1 rounded-corner-full">
           <LuInbox class="size-5" />
         </span>
         <span class="text-label-small">阅读流</span>
       </button>
       <button
         type="button"
-        class="flex flex-col items-center gap-0.5 flex-1 py-1 cursor-pointer"
-        :class="settingsOpen ? 'text-on-surface' : 'text-on-surface-variant'"
+        class="flex flex-col items-center gap-0.5 flex-1 py-0.5 cursor-pointer text-on-surface-variant"
         @click="settingsOpen = true"
       >
-        <span
-          class="px-5 py-1 rounded-corner-full"
-          :class="settingsOpen ? 'bg-secondary-container text-on-secondary-container' : ''"
-        >
+        <span class="px-5 py-1 rounded-corner-full">
           <LuSettings class="size-5" />
         </span>
         <span class="text-label-small">设置</span>
