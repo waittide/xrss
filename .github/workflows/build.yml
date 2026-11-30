@@ -243,8 +243,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p docker-ctx/amd64 docker-ctx/arm64
-          tar -xzf server-archives/xrss-server-linux-x86_64.tar.gz -C docker-ctx/amd64 xrss-server
-          tar -xzf server-archives/xrss-server-linux-aarch64.tar.gz -C docker-ctx/arm64 xrss-server
+          tar -xzf server-archives/xrss-server-linux-x86_64.tar.gz -C docker-ctx/amd64
+          tar -xzf server-archives/xrss-server-linux-aarch64.tar.gz -C docker-ctx/arm64
+          test -f docker-ctx/amd64/xrss-server
+          test -f docker-ctx/arm64/xrss-server
           chmod +x docker-ctx/amd64/xrss-server docker-ctx/arm64/xrss-server
           cat > docker-ctx/Dockerfile <<'EOF'
           FROM debian:bookworm-slim
@@ -638,7 +640,7 @@ jobs:
         run: |
           set -o pipefail
           cargo tauri android build --apk --target aarch64 2>&1 | tee tauri-android.log || {
-            echo "::error::$(grep -E 'error(\[|:)|Error|FAILURE|FAILED|panicked at' tauri-android.log | tail -n 15 | tr '\n' ' ' | cut -c1-1500)"
+            echo "::error::$(grep -E 'error(\[|:)|Exception|What went wrong|FAILURE|FAILED|panicked at' -A 3 tauri-android.log | tail -n 30 | tr '\n' ' ' | cut -c1-1500)"
             exit 1
           }
 

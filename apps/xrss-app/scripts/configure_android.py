@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Enables android:usesCleartextTraffic="true" on Tauri's generated AndroidManifest.xml
-so Android WebView can communicate with XRSS's embedded local loopback gateway (127.0.0.1).
+without re-serializing XML namespaces (preserving xmlns:tools etc.).
 """
 
 from __future__ import annotations
 
 import pathlib
-import xml.etree.ElementTree as ET
-
-ANDROID_NS = "http://schemas.android.com/apk/res/android"
-ET.register_namespace("android", ANDROID_NS)
+import re
 
 
 def main() -> None:
@@ -17,14 +14,25 @@ def main() -> None:
     if not manifest.is_file():
         raise SystemExit(f"AndroidManifest.xml not found at {manifest}")
 
-    tree = ET.parse(manifest)
-    root = tree.getroot()
-    app = root.find("application")
-    if app is None:
-        raise SystemExit("<application> element missing in AndroidManifest.xml")
+    content = manifest.read_text(encoding="utf-8")
+    if "android:usesCleartextTraffic" in content:
+        updated = re.sub(
+            r'android:usesCleartextTraffic="[^"]*"',
+            'android:usesCleartextTraffic="true"',
+            content,
+            count=1,
+        )
+    else:
+        updated, count = re.subn(
+            r"<application\b",
+            '<application\n        android:usesCleartextTraffic="true"',
+            content,
+            count=1,
+        )
+        if count != 1:
+            raise SystemExit(f"<application> element missing in {manifest}")
 
-    app.set(f"{{{ANDROID_NS}}}usesCleartextTraffic", "true")
-    tree.write(manifest, encoding="utf-8", xml_declaration=True)
+    manifest.write_text(updated, encoding="utf-8")
     print(f"Updated {manifest}: android:usesCleartextTraffic=true")
 
 
