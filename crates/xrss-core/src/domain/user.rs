@@ -1,6 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::application::plugin::DEFAULT_MARKET_INDEX_URL;
 use crate::domain::error::{DomainError, DomainResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +49,7 @@ pub struct UserPreferences {
     pub show_reading_time: bool,
     pub default_reading_speed: u32,
     pub cjk_reading_speed: u32,
+    pub plugin_markets: Vec<String>,
 }
 
 impl Default for UserPreferences {
@@ -65,6 +67,7 @@ impl Default for UserPreferences {
             show_reading_time: true,
             default_reading_speed: 265,
             cjk_reading_speed: 500,
+            plugin_markets: vec![DEFAULT_MARKET_INDEX_URL.to_string()],
         }
     }
 }

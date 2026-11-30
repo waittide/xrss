@@ -9,10 +9,11 @@ use tokio::net::TcpListener;
 use xrss::{XrssApp, XrssConfig, XrssInitOptions};
 
 async fn spawn_non_rss_website() -> String {
-    let app = Router::new().route(
-        "/news/tech",
-        get(|| async {
-            let html = r#"<!doctype html><html><body>
+    let app = Router::new()
+        .route(
+            "/news/tech",
+            get(|| async {
+                let html = r#"<!doctype html><html><body>
               <section class="list">
                 <article class="card">
                   <a class="title" href="/post/101">QuickJS Powers XRSS Hub</a>
@@ -26,14 +27,44 @@ async fn spawn_non_rss_website() -> String {
                 </article>
               </section>
             </body></html>"#;
-            let mut res = html.into_response();
-            res.headers_mut().insert(
-                CONTENT_TYPE,
-                HeaderValue::from_static("text/html; charset=utf-8"),
-            );
-            res
-        }),
-    );
+                let mut res = html.into_response();
+                res.headers_mut().insert(
+                    CONTENT_TYPE,
+                    HeaderValue::from_static("text/html; charset=utf-8"),
+                );
+                res
+            }),
+        )
+        .route(
+            "/market-a/index.min.json",
+            get(|| async {
+                axum::Json(json!({
+                    "name": "Market A",
+                    "plugins": [{
+                        "id": "alpha",
+                        "name": "Alpha",
+                        "version": "1.0.0",
+                        "path": "alpha.js",
+                        "downloadUrl": "https://example.com/alpha.js"
+                    }]
+                }))
+            }),
+        )
+        .route(
+            "/market-b/index.min.json",
+            get(|| async {
+                axum::Json(json!({
+                    "name": "Market B",
+                    "plugins": [{
+                        "id": "beta",
+                        "name": "Beta",
+                        "version": "2.0.0",
+                        "path": "beta.js",
+                        "downloadUrl": "https://example.com/beta.js"
+                    }]
+                }))
+            }),
+        );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -204,4 +235,33 @@ async fn js_plugin_parses_non_rss_site_serves_hub_rss_and_subscribes_natively() 
         .await
         .unwrap();
     assert_eq!(entries["total"], 2);
+
+    // 6. Configure multiple plugin markets & verify aggregated catalog + non-fatal errors
+    let m_a = format!("{site_origin}/market-a/index.min.json");
+    let m_b = format!("{site_origin}/market-b/index.min.json");
+    let m_bad = format!("{site_origin}/market-404/index.min.json");
+    let saved_markets: Value = client
+        .put(format!("{base}/api/v1/plugins/markets"))
+        .bearer_auth(&jwt)
+        .json(&json!({ "repos": [m_a, m_b, m_bad] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(saved_markets["repos"].as_array().unwrap().len(), 3);
+
+    let catalog: Value = client
+        .get(format!("{base}/api/v1/plugins/market"))
+        .bearer_auth(&jwt)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(catalog["markets"].as_array().unwrap().len(), 2);
+    assert_eq!(catalog["plugins"].as_array().unwrap().len(), 2);
+    assert_eq!(catalog["errors"].as_array().unwrap().len(), 1);
 }

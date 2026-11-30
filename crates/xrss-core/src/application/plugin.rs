@@ -50,6 +50,35 @@ pub struct MarketIndex {
     pub plugins: Vec<MarketPluginEntry>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketSummary {
+    pub url: String,
+    pub name: String,
+    pub plugin_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketFetchError {
+    pub market_url: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketCatalogPlugin {
+    #[serde(flatten)]
+    pub entry: MarketPluginEntry,
+    pub market_name: String,
+    pub market_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketCatalog {
+    pub repos: Vec<String>,
+    pub markets: Vec<MarketSummary>,
+    pub plugins: Vec<MarketCatalogPlugin>,
+    pub errors: Vec<MarketFetchError>,
+}
+
 #[derive(Clone)]
 pub struct PluginService {
     store: RssStore,
@@ -237,6 +266,73 @@ impl PluginService {
             .map_err(|e| DomainError::Network(format!("failed to read market index: {e}")))?;
         serde_json::from_str(&text)
             .map_err(|e| DomainError::Parse(format!("invalid market index JSON: {e}")))
+    }
+
+    pub fn validate_market_urls(&self, urls: &[String]) -> DomainResult<Vec<String>> {
+        let mut out = Vec::new();
+        for raw in urls {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let valid = validate_remote_url(trimmed, self.allow_private_ips)?;
+            let normalized = valid.to_string();
+            if !out.contains(&normalized) {
+                out.push(normalized);
+            }
+        }
+        Ok(out)
+    }
+
+    pub async fn fetch_market_catalog(&self, urls: &[String]) -> MarketCatalog {
+        let mut repos = Vec::new();
+        for raw in urls {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && !repos.iter().any(|x| x == trimmed) {
+                repos.push(trimmed.to_string());
+            }
+        }
+
+        let mut markets = Vec::new();
+        let mut plugins = Vec::new();
+        let mut errors = Vec::new();
+
+        for url in &repos {
+            match self.fetch_market_index(Some(url)).await {
+                Ok(idx) => {
+                    let market_name = if idx.name.trim().is_empty() {
+                        url.clone()
+                    } else {
+                        idx.name.trim().to_string()
+                    };
+                    markets.push(MarketSummary {
+                        url: url.clone(),
+                        name: market_name.clone(),
+                        plugin_count: idx.plugins.len(),
+                    });
+                    for entry in idx.plugins {
+                        plugins.push(MarketCatalogPlugin {
+                            entry,
+                            market_name: market_name.clone(),
+                            market_url: url.clone(),
+                        });
+                    }
+                }
+                Err(err) => {
+                    errors.push(MarketFetchError {
+                        market_url: url.clone(),
+                        error: err.to_string(),
+                    });
+                }
+            }
+        }
+
+        MarketCatalog {
+            repos,
+            markets,
+            plugins,
+            errors,
+        }
     }
 
     pub async fn install_from_url(

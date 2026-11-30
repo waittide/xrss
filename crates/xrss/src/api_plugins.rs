@@ -11,6 +11,7 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use xrss_core::DomainError;
+use xrss_core::application::auth::UpdateUserInput;
 use xrss_core::application::plugin::DEFAULT_MARKET_INDEX_URL;
 use xrss_core::plugin::render::{render_atom, render_json_feed, render_rss2};
 
@@ -23,6 +24,10 @@ pub fn web_plugins_router() -> Router<AppState> {
         .route(
             "/plugins",
             get(list_plugins_handler).post(save_plugin_handler),
+        )
+        .route(
+            "/plugins/markets",
+            get(list_markets_handler).put(update_markets_handler),
         )
         .route("/plugins/market", get(market_index_handler))
         .route("/plugins/market/install", post(market_install_handler))
@@ -132,22 +137,62 @@ async fn test_plugin_handler(
     Ok(Json(json!(data)))
 }
 
+async fn list_markets_handler(AuthUser(user): AuthUser) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({
+        "default_repo": DEFAULT_MARKET_INDEX_URL,
+        "repos": user.preferences.plugin_markets,
+    })))
+}
+
+#[derive(Deserialize)]
+struct UpdateMarketsPayload {
+    repos: Vec<String>,
+}
+
+async fn update_markets_handler(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<UpdateMarketsPayload>,
+) -> ApiResult<Json<Value>> {
+    let normalized = state.rss.plugins().validate_market_urls(&body.repos)?;
+    let mut prefs = user.preferences;
+    prefs.plugin_markets = normalized.clone();
+    state
+        .auth
+        .update_user(
+            user.id,
+            UpdateUserInput {
+                username: None,
+                display_name: None,
+                password: None,
+                role: None,
+                is_active: None,
+                preferences: Some(prefs),
+            },
+        )
+        .await?;
+    Ok(Json(json!({
+        "default_repo": DEFAULT_MARKET_INDEX_URL,
+        "repos": normalized,
+    })))
+}
+
 #[derive(Deserialize, Default)]
 struct MarketQuery {
     url: Option<String>,
 }
 
 async fn market_index_handler(
-    AuthUser(_): AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
     Query(q): Query<MarketQuery>,
 ) -> ApiResult<Json<Value>> {
-    let index = state
-        .rss
-        .plugins()
-        .fetch_market_index(q.url.as_deref())
-        .await?;
-    Ok(Json(json!(index)))
+    let urls: Vec<String> = match q.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(single) => vec![single.to_string()],
+        None => user.preferences.plugin_markets,
+    };
+    let catalog = state.rss.plugins().fetch_market_catalog(&urls).await;
+    Ok(Json(json!(catalog)))
 }
 
 #[derive(Deserialize)]
