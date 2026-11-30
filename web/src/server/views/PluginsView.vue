@@ -5,6 +5,7 @@ import {
   LuAlertTriangle,
   LuCheck,
   LuChevronDown,
+  LuChevronRight,
   LuChevronUp,
   LuCode2,
   LuCopy,
@@ -53,6 +54,26 @@ const snackbar = useSnackbarStore()
 const activeTab = ref<'installed' | 'market'>('installed')
 const loading = ref(false)
 const plugins = ref<UserPluginDto[]>([])
+const expandedPlugins = ref<Record<number, boolean>>({})
+
+const allPluginsExpanded = computed(
+  () => plugins.value.length > 0 && plugins.value.every((p) => Boolean(expandedPlugins.value[p.id])),
+)
+
+function isPluginExpanded(id: number): boolean {
+  return Boolean(expandedPlugins.value[id])
+}
+
+function togglePluginRoutes(id: number): void {
+  expandedPlugins.value[id] = !expandedPlugins.value[id]
+}
+
+function toggleAllPluginRoutes(): void {
+  const next = !allPluginsExpanded.value
+  const map: Record<number, boolean> = {}
+  for (const p of plugins.value) map[p.id] = next
+  expandedPlugins.value = map
+}
 
 // Editor dialog state
 const editorOpen = ref(false)
@@ -428,15 +449,26 @@ function switchTab(next: 'installed' | 'market'): void {
       </div>
 
       <!-- Tabs -->
-      <div class="flex flex-wrap gap-2">
-        <MdChip :selected="activeTab === 'installed'" @click="switchTab('installed')">
-          <LuPuzzle class="size-4" />
-          <span>{{ t('plugins.tabInstalled') }} ({{ plugins.length }})</span>
-        </MdChip>
-        <MdChip :selected="activeTab === 'market'" @click="switchTab('market')">
-          <LuStore class="size-4" />
-          <span>{{ t('plugins.tabMarket') }}</span>
-        </MdChip>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-2">
+          <MdChip :selected="activeTab === 'installed'" @click="switchTab('installed')">
+            <LuPuzzle class="size-4" />
+            <span>{{ t('plugins.tabInstalled') }} ({{ plugins.length }})</span>
+          </MdChip>
+          <MdChip :selected="activeTab === 'market'" @click="switchTab('market')">
+            <LuStore class="size-4" />
+            <span>{{ t('plugins.tabMarket') }}</span>
+          </MdChip>
+        </div>
+
+        <MdButton
+          v-if="activeTab === 'installed' && plugins.length"
+          size="sm"
+          variant="tonal"
+          @click="toggleAllPluginRoutes"
+        >
+          <span>{{ allPluginsExpanded ? t('common.collapseAll') : t('common.expandAll') }}</span>
+        </MdButton>
       </div>
 
       <!-- Installed Tab -->
@@ -468,29 +500,48 @@ function switchTab(next: 'installed' | 'market'): void {
             class="flex flex-col gap-3"
           >
             <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <h2 class="text-title-medium font-medium text-on-surface">{{ p.name }}</h2>
-                  <span
-                    class="px-2 py-0.5 rounded-corner-full bg-surface-container-highest text-label-small font-mono text-on-surface-variant"
-                  >
-                    {{ p.plugin_id }}
-                  </span>
-                  <span
-                    class="px-2 py-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small"
-                  >
-                    v{{ p.version }}
-                  </span>
-                  <span
-                    v-if="p.group"
-                    class="px-2 py-0.5 rounded-corner-full bg-tertiary-container text-on-tertiary-container text-label-small"
-                  >
-                    {{ p.group }}
-                  </span>
+              <div
+                class="flex items-start gap-2 min-w-0 flex-1 cursor-pointer"
+                @click="togglePluginRoutes(p.id)"
+              >
+                <MdIconButton
+                  class="-mt-0.5 shrink-0"
+                  :title="isPluginExpanded(p.id) ? t('common.collapse') : t('common.expand')"
+                  @click.stop="togglePluginRoutes(p.id)"
+                >
+                  <LuChevronDown v-if="isPluginExpanded(p.id)" class="size-4.5" />
+                  <LuChevronRight v-else class="size-4.5" />
+                </MdIconButton>
+
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-title-medium font-medium text-on-surface">{{ p.name }}</h2>
+                    <span
+                      class="px-2 py-0.5 rounded-corner-full bg-surface-container-highest text-label-small font-mono text-on-surface-variant"
+                    >
+                      {{ p.plugin_id }}
+                    </span>
+                    <span
+                      class="px-2 py-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small"
+                    >
+                      v{{ p.version }}
+                    </span>
+                    <span
+                      v-if="p.group"
+                      class="px-2 py-0.5 rounded-corner-full bg-tertiary-container text-on-tertiary-container text-label-small"
+                    >
+                      {{ p.group }}
+                    </span>
+                    <span
+                      class="px-2 py-0.5 rounded-corner-full bg-surface-container-highest text-label-small text-on-surface-variant"
+                    >
+                      {{ t('plugins.routeCount', { count: p.routes.length }) }}
+                    </span>
+                  </div>
+                  <p v-if="p.description" class="text-body-small text-on-surface-variant mt-1">
+                    {{ p.description }}
+                  </p>
                 </div>
-                <p v-if="p.description" class="text-body-small text-on-surface-variant mt-1">
-                  {{ p.description }}
-                </p>
               </div>
 
               <div class="flex items-center gap-1 shrink-0">
@@ -518,7 +569,10 @@ function switchTab(next: 'installed' | 'market'): void {
             </div>
 
             <!-- Routes list -->
-            <div class="border-t border-outline-variant/40 pt-2.5 flex flex-col gap-2">
+            <div
+              v-if="isPluginExpanded(p.id)"
+              class="border-t border-outline-variant/40 pt-2.5 flex flex-col gap-2"
+            >
               <div
                 v-for="r in p.routes"
                 :key="r.path"

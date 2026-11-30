@@ -124,6 +124,7 @@ const messages = {
       installed: '已安装',
       settings: '插件配置',
       confirmDelete: '确定删除插件「{name}」？使用该插件的订阅源将无法继续刷新。',
+      routeCount: '{count} 个路由',
     },
     opml: {
       title: 'OPML 导入与导出',
@@ -184,6 +185,10 @@ const messages = {
       saved: '已保存',
       deleted: '已删除',
       refreshed: '刷新完成',
+      expand: '展开',
+      collapse: '折叠',
+      expandAll: '全部展开',
+      collapseAll: '全部折叠',
     },
   },
   'en-US': {
@@ -309,6 +314,7 @@ const messages = {
       installed: 'Installed',
       settings: 'Settings',
       confirmDelete: 'Delete plugin "{name}"? Feeds using this plugin will stop refreshing.',
+      routeCount: '{count} route(s)',
     },
     opml: {
       title: 'OPML Import & Export',
@@ -369,6 +375,10 @@ const messages = {
       saved: 'Saved',
       deleted: 'Deleted',
       refreshed: 'Refreshed',
+      expand: 'Expand',
+      collapse: 'Collapse',
+      expandAll: 'Expand all',
+      collapseAll: 'Collapse all',
     },
   },
 }
