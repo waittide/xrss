@@ -214,12 +214,31 @@ export interface MarketPluginEntryDto {
   download_url: string
   sha256: string
   routes: Array<{ path?: string; name?: string; example?: string }>
+  market_name: string
+  market_url: string
 }
 
-export interface MarketIndexDto {
+export interface MarketSummaryDto {
+  url: string
   name: string
-  repo_url: string
+  plugin_count: number
+}
+
+export interface MarketFetchErrorDto {
+  market_url: string
+  error: string
+}
+
+export interface MarketCatalogDto {
+  repos: string[]
+  markets: MarketSummaryDto[]
   plugins: MarketPluginEntryDto[]
+  errors: MarketFetchErrorDto[]
+}
+
+export interface PluginMarketsResponseDto {
+  default_repo: string
+  repos: string[]
 }
 
 export interface PluginFeedItemDto {
