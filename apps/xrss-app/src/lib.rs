@@ -114,12 +114,26 @@ pub fn run() {
             app.manage(GatewayStateGuard(Mutex::new(Some(gw))));
 
             let parsed_url: tauri::Url = boot_url.parse()?;
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(parsed_url))
-                .title("XRSS Reader")
-                .inner_size(1280.0, 840.0)
-                .min_inner_size(390.0, 640.0)
-                .center()
-                .build()?;
+            if let Some(window) = app.get_webview_window("main") {
+                window.navigate(parsed_url)?;
+            } else {
+                #[allow(unused_mut)]
+                let mut builder = tauri::WebviewWindowBuilder::new(
+                    app,
+                    "main",
+                    tauri::WebviewUrl::External(parsed_url),
+                );
+                #[cfg(desktop)]
+                {
+                    builder = builder
+                        .title("XRSS Reader")
+                        .inner_size(1280.0, 840.0)
+                        .min_inner_size(390.0, 640.0)
+                        .resizable(true)
+                        .center();
+                }
+                builder.build()?;
+            }
 
             Ok(())
         })
