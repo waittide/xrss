@@ -1,0 +1,10 @@
+.git
+.github
+.worktree
+target
+apps
+web/node_modules
+web/dist-client
+*.db
+*.db-shm
+*.db-wal
