@@ -1,0 +1,259 @@
+export type AccountKind = 'local' | 'miniflux' | 'fever' | 'google_reader'
+
+export interface PublicAccountDto {
+  id: string
+  name: string
+  kind: AccountKind
+  base_url: string
+  username: string
+  has_api_key: boolean
+  allow_insecure_tls: boolean
+}
+
+export interface ClientCategoryDto {
+  id: string
+  title: string
+  unread_count: number
+}
+
+export interface ClientFeedDto {
+  id: string
+  category_id: string
+  category_title: string
+  title: string
+  feed_url: string
+  site_url: string
+  icon_url: string | null
+  unread_count: number
+}
+
+export interface ClientSidebarDto {
+  total_unread: number
+  categories: ClientCategoryDto[]
+  feeds: ClientFeedDto[]
+}
+
+export interface ClientEntryDto {
+  id: string
+  feed_id: string
+  feed_title: string
+  feed_icon_url: string | null
+  category_id: string
+  category_title: string
+  title: string
+  url: string
+  author: string
+  content: string
+  published_at: string
+  status: 'unread' | 'read' | 'removed'
+  starred: boolean
+  reading_time: number
+}
+
+export interface ClientEntryPageDto {
+  total: number
+  entries: ClientEntryDto[]
+}
+
+export interface ClientDiscoveredFeedDto {
+  url: string
+  title: string
+  feed_type: string
+}
+
+export interface AccountFormPayload {
+  name: string
+  kind: AccountKind
+  base_url: string
+  allow_insecure_tls: boolean
+  api_key: string
+  username: string
+  password: string
+}
+
+const LAUNCH_TOKEN_KEY = 'xrss.launch_token'
+
+export function captureLaunchTokenFromHash(): void {
+  if (typeof window === 'undefined') return
+  const hash = window.location.hash
+  const match = hash.match(/#_app_boot=([a-zA-Z0-9_-]+)/)
+  if (match && match[1]) {
+    try {
+      sessionStorage.setItem(LAUNCH_TOKEN_KEY, match[1])
+    } catch {
+      // ignore
+    }
+    const cleanUrl = window.location.pathname + window.location.search
+    window.history.replaceState(null, '', cleanUrl)
+  }
+}
+
+function getLaunchToken(): string | null {
+  try {
+    return sessionStorage.getItem(LAUNCH_TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+async function clientFetch<T>(
+  path: string,
+  opts: {
+    method?: string
+    body?: unknown
+    rawBody?: string
+    contentType?: string
+    query?: Record<string, string | number | boolean | undefined | null>
+  } = {},
+): Promise<T> {
+  let url = path
+  if (opts.query) {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(opts.query)) {
+      if (v !== undefined && v !== null && v !== '') {
+        params.set(k, String(v))
+      }
+    }
+    const qs = params.toString()
+    if (qs) url += (url.includes('?') ? '&' : '?') + qs
+  }
+
+  const headers: Record<string, string> = {}
+  const token = getLaunchToken()
+  if (token) {
+    headers['X-Xrss-Launch-Token'] = token
+  }
+
+  let body: BodyInit | undefined
+  if (opts.rawBody !== undefined) {
+    headers['Content-Type'] = opts.contentType ?? 'application/xml; charset=utf-8'
+    body = opts.rawBody
+  } else if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(opts.body)
+  }
+
+  const res = await fetch(url, {
+    method: opts.method ?? 'GET',
+    headers,
+    body,
+  })
+  if (res.status === 204) return undefined as T
+
+  const ct = res.headers.get('content-type') ?? ''
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`
+    try {
+      if (ct.includes('application/json')) {
+        const data = (await res.json()) as { error_message?: string }
+        msg = data.error_message || msg
+      } else {
+        const txt = await res.text()
+        if (txt.trim()) msg = txt.trim()
+      }
+    } catch {
+      // keep fallback
+    }
+    throw new Error(msg)
+  }
+
+  if (ct.includes('application/json')) {
+    return (await res.json()) as T
+  }
+  return (await res.text()) as unknown as T
+}
+
+export const clientApi = {
+  listAccounts: () => clientFetch<PublicAccountDto[]>('/_app/api/accounts'),
+  testAccount: (payload: AccountFormPayload) =>
+    clientFetch<{ ok: boolean; message: string }>('/_app/api/accounts/test', {
+      method: 'POST',
+      body: payload,
+    }),
+  addAccount: (payload: AccountFormPayload) =>
+    clientFetch<PublicAccountDto>('/_app/api/accounts', {
+      method: 'POST',
+      body: payload,
+    }),
+  deleteAccount: (id: string) =>
+    clientFetch<void>(`/_app/api/accounts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  getSidebar: (accountId: string) =>
+    clientFetch<ClientSidebarDto>(`/_app/api/accounts/${encodeURIComponent(accountId)}/sidebar`),
+  listEntries: (
+    accountId: string,
+    query: {
+      status?: string
+      starred?: boolean
+      feed_id?: string
+      category_id?: string
+      search?: string
+      limit?: number
+      offset?: number
+    },
+  ) =>
+    clientFetch<ClientEntryPageDto>(`/_app/api/accounts/${encodeURIComponent(accountId)}/entries`, {
+      query,
+    }),
+  setEntryStatus: (accountId: string, entry_id: string, status: 'read' | 'unread') =>
+    clientFetch<void>(`/_app/api/accounts/${encodeURIComponent(accountId)}/entries/status`, {
+      method: 'POST',
+      body: { entry_id, status },
+    }),
+  setEntryStar: (accountId: string, entry_id: string, starred: boolean) =>
+    clientFetch<void>(`/_app/api/accounts/${encodeURIComponent(accountId)}/entries/star`, {
+      method: 'POST',
+      body: { entry_id, starred },
+    }),
+  fetchFullContent: (accountId: string, entry_id: string, url: string) =>
+    clientFetch<{ content: string; reading_time: number }>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/entries/fetch-content`,
+      {
+        method: 'POST',
+        body: { entry_id, url },
+      },
+    ),
+  markAllRead: (accountId: string, payload: { feed_id?: string; category_id?: string }) =>
+    clientFetch<unknown>(`/_app/api/accounts/${encodeURIComponent(accountId)}/mark-all-read`, {
+      method: 'POST',
+      body: payload,
+    }),
+  refreshAccount: (accountId: string) =>
+    clientFetch<unknown>(`/_app/api/accounts/${encodeURIComponent(accountId)}/refresh`, {
+      method: 'POST',
+    }),
+  discoverFeeds: (accountId: string, url: string) =>
+    clientFetch<ClientDiscoveredFeedDto[]>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/discover`,
+      {
+        method: 'POST',
+        body: { url },
+      },
+    ),
+  createFeed: (
+    accountId: string,
+    payload: { feed_url: string; category_id?: string; title?: string },
+  ) =>
+    clientFetch<unknown>(`/_app/api/accounts/${encodeURIComponent(accountId)}/feeds`, {
+      method: 'POST',
+      body: payload,
+    }),
+  deleteFeed: (accountId: string, feedId: string) =>
+    clientFetch<void>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/feeds/${encodeURIComponent(feedId)}`,
+      { method: 'DELETE' },
+    ),
+  createCategory: (accountId: string, title: string) =>
+    clientFetch<{ id: string; title: string }>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/categories`,
+      { method: 'POST', body: { title } },
+    ),
+  exportOpml: (accountId: string) =>
+    clientFetch<string>(`/_app/api/accounts/${encodeURIComponent(accountId)}/opml/export`),
+  importOpml: (accountId: string, xml: string) =>
+    clientFetch<{ imported: number }>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/opml/import`,
+      { method: 'POST', rawBody: xml },
+    ),
+}

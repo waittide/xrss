@@ -1,0 +1,13 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import { i18n } from '@/i18n'
+import '@/styles/main.css'
+import { captureLaunchTokenFromHash } from './api'
+import ClientApp from './App.vue'
+
+captureLaunchTokenFromHash()
+
+const app = createApp(ClientApp)
+app.use(createPinia())
+app.use(i18n)
+app.mount('#app')
