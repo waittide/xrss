@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { LuCircleDot, LuLayers, LuStar } from 'vue-icons-plus/lu'
+import { useThemeStore } from '@/stores/theme'
 import type { FlowFilter } from '../stores/client'
+
+const theme = useThemeStore()
 
 defineProps<{
   modelValue: FlowFilter
@@ -26,8 +29,13 @@ const items: { id: FlowFilter; label: string; icon: typeof LuStar }[] = [
       v-for="item in items"
       :key="item.id"
       type="button"
-      class="flex flex-col items-center justify-center gap-1 flex-1 py-0.5 cursor-pointer group"
-      :class="modelValue === item.id ? 'text-on-surface' : 'text-on-surface-variant'"
+      :title="item.label"
+      :aria-label="item.label"
+      class="flex flex-col items-center justify-center gap-1 flex-1 cursor-pointer group"
+      :class="[
+        modelValue === item.id ? 'text-on-surface' : 'text-on-surface-variant',
+        theme.showNavLabels ? 'py-0.5' : 'py-1.5',
+      ]"
       @click="emit('update:modelValue', item.id)"
     >
       <span
@@ -45,6 +53,7 @@ const items: { id: FlowFilter; label: string; icon: typeof LuStar }[] = [
         />
       </span>
       <span
+        v-if="theme.showNavLabels"
         class="text-label-medium transition-colors"
         :class="modelValue === item.id ? 'font-semibold text-on-surface' : 'font-normal'"
       >

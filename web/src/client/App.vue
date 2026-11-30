@@ -390,33 +390,42 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     >
       <button
         type="button"
-        class="flex flex-col items-center gap-0.5 flex-1 py-0.5 cursor-pointer text-on-surface"
+        title="订阅"
+        aria-label="订阅"
+        class="flex flex-col items-center justify-center gap-0.5 flex-1 cursor-pointer text-on-surface"
+        :class="theme.showNavLabels ? 'py-0.5' : 'py-1.5'"
         @click="mobilePane = 'feeds'"
       >
         <span class="px-5 py-1 rounded-corner-full bg-secondary-container text-on-secondary-container">
           <LuRss class="size-5" />
         </span>
-        <span class="text-label-small font-medium">订阅</span>
+        <span v-if="theme.showNavLabels" class="text-label-small font-medium">订阅</span>
       </button>
       <button
         type="button"
-        class="flex flex-col items-center gap-0.5 flex-1 py-0.5 cursor-pointer text-on-surface-variant"
+        title="阅读流"
+        aria-label="阅读流"
+        class="flex flex-col items-center justify-center gap-0.5 flex-1 cursor-pointer text-on-surface-variant"
+        :class="theme.showNavLabels ? 'py-0.5' : 'py-1.5'"
         @click="mobilePane = 'flow'"
       >
         <span class="px-5 py-1 rounded-corner-full">
           <LuInbox class="size-5" />
         </span>
-        <span class="text-label-small">阅读流</span>
+        <span v-if="theme.showNavLabels" class="text-label-small">阅读流</span>
       </button>
       <button
         type="button"
-        class="flex flex-col items-center gap-0.5 flex-1 py-0.5 cursor-pointer text-on-surface-variant"
+        title="设置"
+        aria-label="设置"
+        class="flex flex-col items-center justify-center gap-0.5 flex-1 cursor-pointer text-on-surface-variant"
+        :class="theme.showNavLabels ? 'py-0.5' : 'py-1.5'"
         @click="settingsOpen = true"
       >
         <span class="px-5 py-1 rounded-corner-full">
           <LuSettings class="size-5" />
         </span>
-        <span class="text-label-small">设置</span>
+        <span v-if="theme.showNavLabels" class="text-label-small">设置</span>
       </button>
     </nav>
 

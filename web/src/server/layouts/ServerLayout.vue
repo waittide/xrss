@@ -205,8 +205,13 @@ async function handleLogout(): Promise<void> {
         v-for="item in mobileBottomItems"
         :key="item.name"
         :to="item.to"
-        class="relative flex flex-col items-center justify-center gap-0.5 flex-1 py-0.5 min-w-0"
-        :class="route.name === item.name ? 'text-on-surface' : 'text-on-surface-variant'"
+        :title="item.label"
+        :aria-label="item.label"
+        class="relative flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0"
+        :class="[
+          route.name === item.name ? 'text-on-surface' : 'text-on-surface-variant',
+          theme.showNavLabels ? 'py-0.5' : 'py-1.5',
+        ]"
       >
         <span
           class="relative px-4 py-1 rounded-corner-full transition-colors"
@@ -222,7 +227,7 @@ async function handleLogout(): Promise<void> {
             {{ item.badge > 99 ? '99+' : item.badge }}
           </span>
         </span>
-        <span class="text-label-small truncate max-w-full px-0.5">{{ item.label }}</span>
+        <span v-if="theme.showNavLabels" class="text-label-small truncate max-w-full px-0.5">{{ item.label }}</span>
       </RouterLink>
 
     </nav>

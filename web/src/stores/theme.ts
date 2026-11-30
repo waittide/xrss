@@ -33,6 +33,7 @@ interface StoredThemePrefs {
   amoled_dark?: boolean
   app_icon?: AppIconId
   ui_font?: string
+  show_nav_labels?: boolean
   language?: string
 }
 
@@ -67,6 +68,7 @@ export const useThemeStore = defineStore('theme', () => {
   const amoledDark = ref<boolean>(Boolean(initial.amoled_dark))
   const appIcon = ref<AppIconId>(normalizeAppIcon(initial.app_icon))
   const uiFont = ref<string>(typeof initial.ui_font === 'string' ? initial.ui_font : '')
+  const showNavLabels = ref<boolean>(initial.show_nav_labels !== false)
 
   const media =
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null
@@ -132,6 +134,10 @@ export const useThemeStore = defineStore('theme', () => {
     { immediate: true },
   )
 
+  watch(showNavLabels, (next) => {
+    writeStored({ show_nav_labels: next })
+  })
+
   function setMode(next: ThemeMode): void {
     mode.value = normalizeThemeMode(next)
   }
@@ -156,6 +162,10 @@ export const useThemeStore = defineStore('theme', () => {
     uiFont.value = next.trim()
   }
 
+  function setShowNavLabels(enabled: boolean): void {
+    showNavLabels.value = enabled
+  }
+
   function setLanguage(lang: string): void {
     writeStored({ language: lang })
   }
@@ -167,12 +177,14 @@ export const useThemeStore = defineStore('theme', () => {
     appIcon,
     appIconSrc,
     uiFont,
+    showNavLabels,
     isDark,
     setMode,
     setSeed,
     setAmoledDark,
     setAppIcon,
     setUiFont,
+    setShowNavLabels,
     setLanguage,
   }
 })

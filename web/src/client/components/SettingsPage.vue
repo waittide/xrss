@@ -355,6 +355,13 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                 :description="t('settings.amoledHint')"
                 @update:model-value="theme.setAmoledDark"
               />
+
+              <MdSwitch
+                :model-value="theme.showNavLabels"
+                :label="t('settings.showNavLabels')"
+                :description="t('settings.showNavLabelsHint')"
+                @update:model-value="theme.setShowNavLabels"
+              />
             </MdCard>
 
             <!-- App Icon Switcher -->

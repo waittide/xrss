@@ -198,6 +198,13 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
         :description="t('settings.amoledHint')"
         @update:model-value="onAmoledChange"
       />
+
+      <MdSwitch
+        :model-value="theme.showNavLabels"
+        :label="t('settings.showNavLabels')"
+        :description="t('settings.showNavLabelsHint')"
+        @update:model-value="theme.setShowNavLabels"
+      />
     </MdCard>
 
     <!-- App Icon Picker -->
