@@ -10,7 +10,6 @@ import {
   LuLogOut,
   LuMenu,
   LuMoon,
-  LuMoreHorizontal,
   LuPuzzle,
   LuRss,
   LuSettings,
@@ -68,18 +67,11 @@ const manageNavItems = computed(() => [
   { name: 'settings', to: '/settings', label: t('nav.settings'), icon: LuSettings, badge: 0 },
 ])
 
-const mobilePrimaryNames = new Set(['unread', 'feeds', 'categories', 'plugins'])
-
 const mobileBottomItems = computed(() => [
   readingNavItems.value[0]!,
   manageNavItems.value[0]!,
-  manageNavItems.value[1]!,
-  manageNavItems.value[2]!,
+  manageNavItems.value[4]!,
 ])
-
-const isMoreActive = computed(
-  () => drawerOpen.value || (typeof route.name === 'string' && !mobilePrimaryNames.has(route.name)),
-)
 
 const activeMobileTitle = computed(() => {
   const all = [...readingNavItems.value, ...manageNavItems.value]
@@ -195,9 +187,6 @@ async function handleLogout(): Promise<void> {
           <LuSun v-if="theme.isDark" class="size-5" />
           <LuMoon v-else class="size-5" />
         </MdIconButton>
-        <MdIconButton :title="t('nav.settings')" @click="router.push('/settings')">
-          <LuSettings class="size-5" />
-        </MdIconButton>
       </div>
     </header>
 
@@ -234,20 +223,6 @@ async function handleLogout(): Promise<void> {
         <span class="text-label-small truncate max-w-full px-0.5">{{ item.label }}</span>
       </RouterLink>
 
-      <button
-        type="button"
-        class="flex flex-col items-center justify-center gap-0.5 flex-1 py-0.5 min-w-0 cursor-pointer"
-        :class="isMoreActive ? 'text-on-surface' : 'text-on-surface-variant'"
-        @click="drawerOpen = true"
-      >
-        <span
-          class="px-4 py-1 rounded-corner-full transition-colors"
-          :class="isMoreActive ? 'bg-secondary-container text-on-secondary-container' : ''"
-        >
-          <LuMoreHorizontal class="size-5" />
-        </span>
-        <span class="text-label-small truncate">{{ t('nav.more') }}</span>
-      </button>
     </nav>
 
     <!-- MD3 Mobile Modal Navigation Drawer -->
