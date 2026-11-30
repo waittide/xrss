@@ -56,7 +56,7 @@ async function handleImport(): Promise<void> {
 
 <template>
   <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-    <div class="max-w-3xl mx-auto flex flex-col gap-5">
+    <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
       <div>
         <h1 class="text-headline-medium font-medium text-on-surface">{{ t('opml.title') }}</h1>
         <p class="text-body-medium text-on-surface-variant mt-1">{{ t('opml.subtitle') }}</p>

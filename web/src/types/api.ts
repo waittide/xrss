@@ -155,3 +155,88 @@ export interface SystemOverviewDto {
     google_reader: { enabled: boolean; endpoint: string; login_endpoint?: string; auth?: string }
   }
 }
+
+export interface PluginRouteMetaDto {
+  path: string
+  name: string
+  description: string
+  example: string
+  parameters: Record<string, string>
+}
+
+export interface PluginSettingOptionDto {
+  label: string
+  value: string
+}
+
+export interface PluginSettingFieldDto {
+  key: string
+  label: string
+  type: 'text' | 'password' | 'select' | 'switch' | string
+  description: string
+  default: unknown
+  options: PluginSettingOptionDto[]
+}
+
+export interface UserPluginDto {
+  id: number
+  user_id: number
+  plugin_id: string
+  name: string
+  version: string
+  description: string
+  base_url: string
+  group: string
+  enabled: boolean
+  code: string
+  source_url: string
+  sha256: string
+  routes: PluginRouteMetaDto[]
+  settings_schema: PluginSettingFieldDto[]
+  settings_values: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+export interface PluginListResponseDto {
+  default_market_url: string
+  plugins: UserPluginDto[]
+}
+
+export interface MarketPluginEntryDto {
+  id: string
+  name: string
+  version: string
+  description: string
+  base_url: string
+  group: string
+  path: string
+  download_url: string
+  sha256: string
+  routes: Array<{ path?: string; name?: string; example?: string }>
+}
+
+export interface MarketIndexDto {
+  name: string
+  repo_url: string
+  plugins: MarketPluginEntryDto[]
+}
+
+export interface PluginFeedItemDto {
+  title: string
+  link: string
+  description: string
+  content: string
+  pub_date: string
+  author: string
+  guid: string
+  category: string[]
+}
+
+export interface PluginFeedDataDto {
+  title: string
+  description: string
+  link: string
+  image: string
+  items: PluginFeedItemDto[]
+}

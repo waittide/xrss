@@ -15,11 +15,13 @@ import {
   MdTextField,
 } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { ApiKeyDto, SystemOverviewDto, UserDto } from '@/types/api'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
 
 type SettingsTab = 'appearance' | 'api_keys' | 'protocols' | 'users' | 'overview'
@@ -108,7 +110,13 @@ async function handleCreateUser(): Promise<void> {
 }
 
 async function handleDeleteUser(u: UserDto): Promise<void> {
-  if (!window.confirm(`Delete user "${u.username}"?`)) return
+  const ok = await confirm.ask({
+    title: t('common.delete'),
+    message: `Delete user "${u.username}"?`,
+    confirmText: t('common.delete'),
+    danger: true,
+  })
+  if (!ok) return
   try {
     await apiRequest(`/api/v1/users/${u.id}`, { method: 'DELETE' })
     users.value = users.value.filter((x) => x.id !== u.id)
@@ -130,7 +138,7 @@ async function copyText(text: string): Promise<void> {
 
 <template>
   <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-    <div class="max-w-4xl mx-auto flex flex-col gap-5">
+    <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
       <h1 class="text-headline-medium font-medium text-on-surface">{{ t('settings.title') }}</h1>
 
       <!-- MD3 Filter Chip Tabs -->

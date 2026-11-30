@@ -51,6 +51,11 @@ export const router = createRouter({
           component: () => import('./views/CategoriesView.vue'),
         },
         {
+          path: 'plugins',
+          name: 'plugins',
+          component: () => import('./views/PluginsView.vue'),
+        },
+        {
           path: 'opml',
           name: 'opml',
           component: () => import('./views/OpmlView.vue'),

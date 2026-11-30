@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { LuCheckCheck, LuFolder, LuPencil, LuPlus, LuTrash2 } from 'vue-icons-plus/lu'
+import { LuCheckCheck, LuFolder, LuPencil, LuPlus, LuRss, LuTrash2 } from 'vue-icons-plus/lu'
 import {
   MdButton,
   MdCard,
   MdDialog,
   MdIconButton,
+  MdSelect,
   MdSwitch,
   MdTextField,
 } from '@/components/ui'
+import { useConfirmStore } from '@/stores/confirm'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
-import type { CategoryDto } from '@/types/api'
+import type { CategoryDto, FeedDto } from '@/types/api'
 
 const { t } = useI18n()
 const router = useRouter()
 const rss = useRssStore()
+const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
 
 const dialogOpen = ref(false)
@@ -25,10 +28,23 @@ const editing = ref<CategoryDto | null>(null)
 const formTitle = ref('')
 const formHide = ref(false)
 const saving = ref(false)
+const movingFeedId = ref<number | null>(null)
 
 onMounted(() => {
   void rss.loadCategoriesAndFeeds()
 })
+
+const categoryOptions = computed(() =>
+  rss.categories.map((c) => ({
+    value: String(c.id),
+    label: c.title,
+    badge: c.feed_count,
+  })),
+)
+
+function feedsInCategory(categoryId: number): FeedDto[] {
+  return rss.feeds.filter((f) => f.category_id === categoryId)
+}
 
 function openCreate(): void {
   editing.value = null
@@ -75,7 +91,13 @@ async function handleMarkRead(cat: CategoryDto): Promise<void> {
 }
 
 async function handleDelete(cat: CategoryDto): Promise<void> {
-  if (!window.confirm(t('categories.confirmDelete', { title: cat.title }))) return
+  const ok = await confirm.ask({
+    title: t('feeds.delete'),
+    message: t('categories.confirmDelete', { title: cat.title }),
+    confirmText: t('feeds.delete'),
+    danger: true,
+  })
+  if (!ok) return
   try {
     await rss.deleteCategory(cat.id)
     snackbar.show(t('common.deleted'))
@@ -83,11 +105,31 @@ async function handleDelete(cat: CategoryDto): Promise<void> {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   }
 }
+
+async function handleMoveFeed(feed: FeedDto, targetCategoryIdStr: string): Promise<void> {
+  const targetId = Number(targetCategoryIdStr)
+  if (!targetId || targetId === feed.category_id) return
+  movingFeedId.value = feed.id
+  try {
+    await rss.updateFeed(feed.id, { category_id: targetId })
+    const target = rss.categories.find((c) => c.id === targetId)
+    snackbar.show(
+      t('categories.moved', {
+        title: feed.title,
+        category: target?.title ?? String(targetId),
+      }),
+    )
+  } catch (err) {
+    snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    movingFeedId.value = null
+  }
+}
 </script>
 
 <template>
   <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-    <div class="max-w-4xl mx-auto flex flex-col gap-5">
+    <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
       <div class="flex items-center justify-between gap-3">
         <h1 class="text-headline-medium font-medium text-on-surface">{{ t('categories.title') }}</h1>
         <MdButton @click="openCreate">
@@ -96,44 +138,100 @@ async function handleDelete(cat: CategoryDto): Promise<void> {
         </MdButton>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <div class="flex flex-col gap-4">
         <MdCard
           v-for="cat in rss.categories"
           :key="cat.id"
           variant="filled"
           padding="md"
-          class="flex items-center justify-between gap-3"
+          class="flex flex-col gap-3"
         >
-          <div
-            class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
-            @click="router.push({ name: 'unread', query: { category_id: String(cat.id) } })"
-          >
-            <div class="size-10 rounded-corner-lg bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
-              <LuFolder class="size-5" />
+          <!-- Category Header -->
+          <div class="flex items-center justify-between gap-3">
+            <div
+              class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+              @click="router.push({ name: 'unread', query: { category_id: String(cat.id) } })"
+            >
+              <div
+                class="size-10 rounded-corner-lg bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0"
+              >
+                <LuFolder class="size-5" />
+              </div>
+              <div class="min-w-0">
+                <h2 class="text-title-medium text-on-surface truncate hover:text-primary">
+                  {{ cat.title }}
+                </h2>
+                <p class="text-body-small text-on-surface-variant">
+                  {{ t('categories.feedCount', { count: cat.feed_count }) }} ·
+                  {{ t('categories.unreadCount', { count: cat.unread_count }) }}
+                </p>
+              </div>
             </div>
-            <div class="min-w-0">
-              <h2 class="text-title-medium text-on-surface truncate hover:text-primary">{{ cat.title }}</h2>
-              <p class="text-body-small text-on-surface-variant">
-                {{ t('categories.feedCount', { count: cat.feed_count }) }} ·
-                {{ t('categories.unreadCount', { count: cat.unread_count }) }}
-              </p>
+
+            <div class="flex items-center gap-0.5 shrink-0">
+              <MdIconButton :title="t('feeds.markRead')" @click="handleMarkRead(cat)">
+                <LuCheckCheck class="size-4" />
+              </MdIconButton>
+              <MdIconButton :title="t('feeds.edit')" @click="openEdit(cat)">
+                <LuPencil class="size-4" />
+              </MdIconButton>
+              <MdIconButton
+                :disabled="rss.categories.length <= 1"
+                :title="t('feeds.delete')"
+                @click="handleDelete(cat)"
+              >
+                <LuTrash2 class="size-4 text-error" />
+              </MdIconButton>
             </div>
           </div>
 
-          <div class="flex items-center gap-0.5 shrink-0">
-            <MdIconButton :title="t('feeds.markRead')" @click="handleMarkRead(cat)">
-              <LuCheckCheck class="size-4" />
-            </MdIconButton>
-            <MdIconButton :title="t('feeds.edit')" @click="openEdit(cat)">
-              <LuPencil class="size-4" />
-            </MdIconButton>
-            <MdIconButton
-              :disabled="rss.categories.length <= 1"
-              :title="t('feeds.delete')"
-              @click="handleDelete(cat)"
+          <!-- Feeds in this category with direct move selector -->
+          <div class="border-t border-outline-variant/40 pt-2.5 flex flex-col gap-2">
+            <div
+              v-if="!feedsInCategory(cat.id).length"
+              class="px-2 py-2 text-body-small text-on-surface-variant"
             >
-              <LuTrash2 class="size-4 text-error" />
-            </MdIconButton>
+              {{ t('categories.noFeedsInCategory') }}
+            </div>
+
+            <div
+              v-for="feed in feedsInCategory(cat.id)"
+              :key="feed.id"
+              class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3 py-2 rounded-corner-md bg-surface-container-low/80"
+            >
+              <div
+                class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer"
+                @click="router.push({ name: 'unread', query: { feed_id: String(feed.id) } })"
+              >
+                <LuRss class="size-4 text-primary shrink-0" />
+                <div class="min-w-0 flex-1">
+                  <div class="text-body-medium text-on-surface truncate hover:text-primary">
+                    {{ feed.title }}
+                  </div>
+                  <div class="text-label-small text-on-surface-variant truncate">
+                    {{ feed.feed_url }}
+                  </div>
+                </div>
+                <span
+                  v-if="feed.unread_count > 0"
+                  class="px-2 py-0.5 rounded-corner-full bg-primary-container text-on-primary-container text-label-small shrink-0"
+                >
+                  {{ feed.unread_count }}
+                </span>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0 sm:w-52">
+                <MdSelect
+                  :model-value="String(feed.category_id)"
+                  variant="compact"
+                  class="w-full"
+                  :disabled="rss.categories.length <= 1 || movingFeedId === feed.id"
+                  :placeholder="t('categories.moveTo')"
+                  :options="categoryOptions"
+                  @update:model-value="(val) => handleMoveFeed(feed, val)"
+                />
+              </div>
+            </div>
           </div>
         </MdCard>
       </div>

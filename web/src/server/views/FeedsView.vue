@@ -19,9 +19,11 @@ import {
   MdDialog,
   MdEmptyState,
   MdIconButton,
+  MdSelect,
   MdSwitch,
   MdTextField,
 } from '@/components/ui'
+import { useConfirmStore } from '@/stores/confirm'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { DiscoveredFeedDto, FeedDto } from '@/types/api'
@@ -29,6 +31,7 @@ import type { DiscoveredFeedDto, FeedDto } from '@/types/api'
 const { t } = useI18n()
 const router = useRouter()
 const rss = useRssStore()
+const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
 
 const filterCategoryId = ref<number | undefined>(undefined)
@@ -66,7 +69,13 @@ onMounted(() => {
   void rss.loadCategoriesAndFeeds()
 })
 
-const categories = computed(() => rss.categories)
+const categoryOptions = computed(() =>
+  rss.categories.map((cat) => ({
+    value: String(cat.id),
+    label: cat.title,
+    badge: cat.feed_count,
+  })),
+)
 
 const visibleFeeds = computed(() => {
   if (!filterCategoryId.value) return rss.feeds
@@ -183,7 +192,13 @@ async function handleMarkRead(feed: FeedDto): Promise<void> {
 }
 
 async function handleDeleteFeed(feed: FeedDto): Promise<void> {
-  if (!window.confirm(t('feeds.confirmDelete', { title: feed.title }))) return
+  const ok = await confirm.ask({
+    title: t('feeds.delete'),
+    message: t('feeds.confirmDelete', { title: feed.title }),
+    confirmText: t('feeds.delete'),
+    danger: true,
+  })
+  if (!ok) return
   try {
     await rss.deleteFeed(feed.id)
     snackbar.show(t('common.deleted'))
@@ -195,7 +210,7 @@ async function handleDeleteFeed(feed: FeedDto): Promise<void> {
 
 <template>
   <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-    <div class="max-w-5xl mx-auto flex flex-col gap-5">
+    <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
       <!-- Header -->
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-headline-medium font-medium text-on-surface">{{ t('feeds.title') }}</h1>
@@ -363,17 +378,12 @@ async function handleDeleteFeed(feed: FeedDto): Promise<void> {
           </button>
         </div>
 
-        <label class="flex flex-col gap-1.5">
-          <span class="text-label-medium text-on-surface-variant px-1">{{ t('feeds.category') }}</span>
-          <select
-            v-model="addCategoryId"
-            class="h-11 rounded-corner-md border border-outline-variant bg-surface-container-lowest px-3 text-body-medium text-on-surface outline-none focus:border-primary"
-          >
-            <option v-for="cat in categories" :key="cat.id" :value="cat.id">
-              {{ cat.title }}
-            </option>
-          </select>
-        </label>
+        <MdSelect
+          :model-value="addCategoryId ? String(addCategoryId) : ''"
+          :label="t('feeds.category')"
+          :options="categoryOptions"
+          @update:model-value="(v) => (addCategoryId = v ? Number(v) : undefined)"
+        />
 
         <MdTextField v-model="addTitle" :label="t('feeds.customTitle')" />
         <MdSwitch v-model="addCrawler" :label="t('feeds.crawler')" />
@@ -390,17 +400,12 @@ async function handleDeleteFeed(feed: FeedDto): Promise<void> {
       <div class="flex flex-col gap-3.5">
         <MdTextField v-model="editForm.title" :label="t('feeds.customTitle')" />
         <MdTextField v-model="editForm.feed_url" :label="t('feeds.feedUrl')" />
-        <label class="flex flex-col gap-1.5">
-          <span class="text-label-medium text-on-surface-variant px-1">{{ t('feeds.category') }}</span>
-          <select
-            v-model="editForm.category_id"
-            class="h-11 rounded-corner-md border border-outline-variant bg-surface-container-lowest px-3 text-body-medium text-on-surface outline-none focus:border-primary"
-          >
-            <option v-for="cat in categories" :key="cat.id" :value="cat.id">
-              {{ cat.title }}
-            </option>
-          </select>
-        </label>
+        <MdSelect
+          :model-value="String(editForm.category_id)"
+          :label="t('feeds.category')"
+          :options="categoryOptions"
+          @update:model-value="(v) => (editForm.category_id = Number(v))"
+        />
         <MdTextField v-model="editForm.user_agent" :label="t('feeds.userAgent')" />
         <MdTextField v-model="editForm.scraper_rules" :label="t('feeds.scraperRules')" />
         <MdTextField v-model="editForm.rewrite_rules" :label="t('feeds.rewriteRules')" />

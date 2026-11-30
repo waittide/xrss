@@ -9,6 +9,7 @@ import {
   LuInbox,
   LuLogOut,
   LuMoon,
+  LuPuzzle,
   LuRss,
   LuSettings,
   LuStar,
@@ -30,15 +31,21 @@ onMounted(() => {
   void rss.loadCategoriesAndFeeds()
 })
 
-const navItems = computed(() => [
+const readingNavItems = computed(() => [
   { name: 'unread', to: '/unread', label: t('nav.unread'), icon: LuInbox, badge: rss.totalUnread },
   { name: 'starred', to: '/starred', label: t('nav.starred'), icon: LuStar, badge: 0 },
   { name: 'history', to: '/history', label: t('nav.history'), icon: LuClock, badge: 0 },
+])
+
+const manageNavItems = computed(() => [
   { name: 'feeds', to: '/feeds', label: t('nav.feeds'), icon: LuRss, badge: 0 },
   { name: 'categories', to: '/categories', label: t('nav.categories'), icon: LuFolder, badge: 0 },
+  { name: 'plugins', to: '/plugins', label: t('nav.plugins'), icon: LuPuzzle, badge: 0 },
   { name: 'opml', to: '/opml', label: t('nav.opml'), icon: LuArrowUpDown, badge: 0 },
   { name: 'settings', to: '/settings', label: t('nav.settings'), icon: LuSettings, badge: 0 },
 ])
+
+const navItems = computed(() => [...readingNavItems.value, ...manageNavItems.value])
 
 const mobileNavItems = computed(() => navItems.value.slice(0, 5))
 
@@ -77,7 +84,7 @@ async function handleLogout(): Promise<void> {
 
       <nav class="flex flex-col gap-1 w-full flex-1">
         <RouterLink
-          v-for="item in navItems"
+          v-for="item in readingNavItems"
           :key="item.name"
           :to="item.to"
           class="group flex flex-col lg:flex-row items-center gap-1 lg:gap-3 px-2 lg:px-4 py-2 lg:h-12 rounded-corner-full transition-colors duration-150"
@@ -95,6 +102,23 @@ async function handleLogout(): Promise<void> {
           >
             {{ item.badge > 999 ? '999+' : item.badge }}
           </span>
+        </RouterLink>
+
+        <div class="my-2 mx-2 border-t border-outline-variant/60" role="separator" />
+
+        <RouterLink
+          v-for="item in manageNavItems"
+          :key="item.name"
+          :to="item.to"
+          class="group flex flex-col lg:flex-row items-center gap-1 lg:gap-3 px-2 lg:px-4 py-2 lg:h-12 rounded-corner-full transition-colors duration-150"
+          :class="
+            route.name === item.name
+              ? 'bg-secondary-container text-on-secondary-container font-medium'
+              : 'text-on-surface-variant hover:bg-on-surface/6'
+          "
+        >
+          <component :is="item.icon" class="size-5 shrink-0" />
+          <span class="text-label-small lg:text-label-large truncate">{{ item.label }}</span>
         </RouterLink>
       </nav>
 
