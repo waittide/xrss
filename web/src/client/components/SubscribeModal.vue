@@ -67,7 +67,7 @@ async function handleSubscribe(): Promise<void> {
     url.value = ''
     title.value = ''
     discovered.value = []
-    snackbar.show('Subscribed!')
+    snackbar.show('订阅成功')
     emit('close')
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
@@ -91,7 +91,7 @@ async function handleImportOpml(): Promise<void> {
     const res = await clientApi.importOpml(client.activeAccountId, opmlText.value)
     await Promise.all([client.loadSidebar(), client.loadEntries()])
     opmlText.value = ''
-    snackbar.show(`Imported ${res.imported} feed(s)`)
+    snackbar.show(`已导入 ${res.imported} 个订阅源`)
     emit('close')
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
@@ -117,7 +117,7 @@ async function handleExportOpml(): Promise<void> {
 </script>
 
 <template>
-  <MdDialog :open="open" title="订阅管理 / Subscribe" @close="emit('close')">
+  <MdDialog :open="open" title="订阅管理" @close="emit('close')">
     <div class="flex flex-col gap-4">
       <div v-if="isLocal" class="flex gap-2">
         <MdChip :selected="tab === 'feed'" @click="tab = 'feed'">添加订阅源</MdChip>
@@ -128,8 +128,8 @@ async function handleExportOpml(): Promise<void> {
         <div class="flex items-end gap-2">
           <MdTextField
             v-model="url"
-            label="网站或 RSS URL"
-            placeholder="https://example.com or https://example.com/rss.xml"
+            label="订阅地址"
+            placeholder="https://example.com/rss.xml"
           />
           <MdButton
             variant="tonal"
@@ -158,7 +158,7 @@ async function handleExportOpml(): Promise<void> {
         <MdSelect
           v-if="categories.length"
           v-model="categoryId"
-          label="分组 / Category"
+          label="分组"
           :options="categoryOptions"
         />
 
@@ -179,7 +179,7 @@ async function handleExportOpml(): Promise<void> {
             <input type="file" accept=".opml,.xml" class="hidden" @change="onOpmlFile" />
           </label>
         </div>
-        <MdTextField v-model="opmlText" multiline :rows="6" placeholder="粘贴 OPML XML 内容..." />
+        <MdTextField v-model="opmlText" multiline :rows="6" placeholder="粘贴 OPML 内容..." />
       </template>
     </div>
 

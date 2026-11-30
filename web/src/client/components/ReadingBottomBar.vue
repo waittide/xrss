@@ -68,7 +68,7 @@ const emit = defineEmits<{
     </MdIconButton>
 
     <MdIconButton
-      title="仿生阅读 (Bionic Reading)"
+      title="仿生阅读"
       :active="bionicActive"
       @click="emit('toggleBionic')"
     >
@@ -76,7 +76,7 @@ const emit = defineEmits<{
     </MdIconButton>
 
     <MdIconButton
-      :title="speaking ? '停止朗读' : '语音朗读 (TTS)'"
+      :title="speaking ? '停止朗读' : '语音朗读'"
       :active="speaking"
       @click="emit('toggleTts')"
     >

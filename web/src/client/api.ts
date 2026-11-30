@@ -165,6 +165,12 @@ async function clientFetch<T>(
 
 export const clientApi = {
   listSystemFonts: () => clientFetch<{ fonts: string[] }>('/_app/api/system-fonts'),
+  getAppIcon: () => clientFetch<{ icon: string; supported: string[] }>('/_app/api/app-icon'),
+  setAppIcon: (icon: string) =>
+    clientFetch<{ icon: string }>('/_app/api/app-icon', {
+      method: 'PUT',
+      body: { icon },
+    }),
   listAccounts: () => clientFetch<PublicAccountDto[]>('/_app/api/accounts'),
   testAccount: (payload: AccountFormPayload) =>
     clientFetch<{ ok: boolean; message: string }>('/_app/api/accounts/test', {

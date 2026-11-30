@@ -171,7 +171,7 @@ async function copyText(text: string): Promise<void> {
             <MdTextField
               v-model="newKeyDesc"
               :label="t('settings.apiKeyLabel')"
-              placeholder="ReadYou / Reeder / CLI"
+              placeholder="例如：我的手机"
               class="flex-1"
             />
             <MdButton :loading="creatingKey" class="shrink-0 h-11 self-end sm:self-auto" @click="handleCreateApiKey">
@@ -218,7 +218,7 @@ async function copyText(text: string): Promise<void> {
             <div>
               <h3 class="text-title-medium text-on-surface">Miniflux REST API v1</h3>
               <p class="text-body-small text-on-surface-variant">
-                X-Auth-Token / HTTP Basic Auth · 兼容 ReadYou, Reeder, NetNewsWire, FeedMe
+                X-Auth-Token 或 HTTP Basic Auth · 兼容 ReadYou、Reeder、NetNewsWire、FeedMe
               </p>
             </div>
             <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
@@ -238,7 +238,7 @@ async function copyText(text: string): Promise<void> {
             <div>
               <h3 class="text-title-medium text-on-surface">Fever API</h3>
               <p class="text-body-small text-on-surface-variant">
-                MD5(username:password) · 兼容 ReadYou, Reeder, Unread, NetNewsWire
+                MD5(username:password) · 兼容 ReadYou、Reeder、Unread、NetNewsWire
               </p>
             </div>
             <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
@@ -271,7 +271,7 @@ async function copyText(text: string): Promise<void> {
             <div>
               <h3 class="text-title-medium text-on-surface">Google Reader API</h3>
               <p class="text-body-small text-on-surface-variant">
-                ClientLogin / GoogleLogin · 兼容 ReadYou (FreshRSS / GReader), Reeder, FeedMe
+                ClientLogin 鉴权 · 兼容 ReadYou、FreshRSS、Reeder、FeedMe
               </p>
             </div>
             <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg-obsidian" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#252a36"/>
+      <stop offset="100%" stop-color="#0f1218"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="url(#bg-obsidian)"/>
+  <circle cx="20" cy="44" r="5" fill="#9cc2ff"/>
+  <path d="M15 30C25.4934 30 34 38.5066 34 49" stroke="#e2ebfa" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M15 17C32.6731 17 47 31.3269 47 49" stroke="#7aa7f7" stroke-width="5.5" stroke-linecap="round"/>
+</svg>

@@ -27,11 +27,38 @@ export function resolveReaderFontFamily(fontFamily: string): string {
 
 export function buildReaderFontOptions(systemFonts: string[], current?: string) {
   const presets = [
-    { value: 'sans', label: '无衬线 Sans', badge: '默认', previewFont: resolveReaderFontFamily('sans') },
-    { value: 'serif', label: '衬线 Serif', badge: '预设', previewFont: resolveReaderFontFamily('serif') },
-    { value: 'mono', label: '等宽 Mono', badge: '预设', previewFont: resolveReaderFontFamily('mono') },
+    { value: 'sans', label: '无衬线', badge: '默认', previewFont: resolveReaderFontFamily('sans') },
+    { value: 'serif', label: '衬线', badge: '预设', previewFont: resolveReaderFontFamily('serif') },
+    { value: 'mono', label: '等宽', badge: '预设', previewFont: resolveReaderFontFamily('mono') },
   ]
   const seen = new Set(['sans', 'serif', 'mono'])
+  const extras = systemFonts
+    .filter((f) => f && !seen.has(f))
+    .map((f) => {
+      seen.add(f)
+      return {
+        value: f,
+        label: f,
+        previewFont: resolveReaderFontFamily(f),
+      }
+    })
+  if (current && !seen.has(current)) {
+    extras.unshift({
+      value: current,
+      label: current,
+      previewFont: resolveReaderFontFamily(current),
+    })
+  }
+  return [...presets, ...extras]
+}
+
+export function buildUiFontOptions(systemFonts: string[], current?: string) {
+  const presets = [
+    { value: '', label: '系统默认', badge: '默认', previewFont: undefined as string | undefined },
+    { value: 'serif', label: '衬线', badge: '预设', previewFont: resolveReaderFontFamily('serif') },
+    { value: 'mono', label: '等宽', badge: '预设', previewFont: resolveReaderFontFamily('mono') },
+  ]
+  const seen = new Set(['', 'serif', 'mono'])
   const extras = systemFonts
     .filter((f) => f && !seen.has(f))
     .map((f) => {

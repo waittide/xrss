@@ -18,6 +18,10 @@ try {
       mt.content = p.amoled_dark ? '#000000' : '#1d2023'
     }
   }
+  if (p.app_icon && /^(cobalt|porcelain|obsidian|amber)$/.test(p.app_icon)) {
+    var fl = document.querySelector('link[rel="icon"]')
+    if (fl) fl.setAttribute('href', '/icons/' + p.app_icon + '.svg')
+  }
 } catch (e) {
   // ignore storage errors
 }

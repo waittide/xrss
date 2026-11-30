@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { apiRequest, getStoredToken, setStoredToken } from '@/api/http'
+import { useThemeStore } from '@/stores/theme'
 import type { UserDto, UserPreferences } from '@/types/api'
 
 interface AuthStatusResponse {
@@ -22,6 +23,26 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => user.value !== null)
   const isAdmin = computed(() => Boolean(user.value?.is_admin))
 
+  function applyUserPrefs(u: UserDto | null): void {
+    if (!u?.preferences) return
+    const theme = useThemeStore()
+    if (u.preferences.theme_mode) {
+      theme.setMode(u.preferences.theme_mode)
+    }
+    if (u.preferences.theme_seed) {
+      theme.setSeed(u.preferences.theme_seed)
+    }
+    if (typeof u.preferences.amoled_dark === 'boolean') {
+      theme.setAmoledDark(u.preferences.amoled_dark)
+    }
+    if (u.preferences.app_icon) {
+      theme.setAppIcon(u.preferences.app_icon, false)
+    }
+    if (typeof u.preferences.ui_font === 'string') {
+      theme.setUiFont(u.preferences.ui_font)
+    }
+  }
+
   async function bootstrap(): Promise<void> {
     if (initialized.value) return
     const status = await apiRequest<AuthStatusResponse>('/api/v1/auth/status')
@@ -31,6 +52,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (!status.needs_setup) {
       try {
         user.value = await apiRequest<UserDto>('/api/v1/auth/me')
+        applyUserPrefs(user.value)
       } catch {
         user.value = null
         if (getStoredToken()) {
@@ -59,6 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
     })
     setStoredToken(res.token)
     user.value = res.user
+    applyUserPrefs(user.value)
     initialized.value = true
   }
 

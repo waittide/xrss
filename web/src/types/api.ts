@@ -14,6 +14,17 @@ export interface UserPreferences {
   show_reading_time: boolean
   default_reading_speed: number
   cjk_reading_speed: number
+  ui_font?: string
+  app_icon?: string
+}
+
+export interface CustomFontDto {
+  id: string
+  name: string
+  file_name: string
+  format: 'ttf' | 'otf' | 'woff' | 'woff2'
+  size_bytes: number
+  created_at: string
 }
 
 export interface UserDto {

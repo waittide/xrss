@@ -21,6 +21,7 @@ import { MdIconButton } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useRssStore } from '@/stores/rss'
 import { useThemeStore } from '@/stores/theme'
+import { loadServerFonts } from '@/theme/customFonts'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -39,6 +40,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
 onMounted(() => {
   void rss.loadCategoriesAndFeeds()
+  void loadServerFonts()
   window.addEventListener('keydown', onGlobalKeydown)
 })
 
@@ -99,11 +101,11 @@ async function handleLogout(): Promise<void> {
         to="/unread"
         class="flex items-center gap-3 px-2 lg:px-3 py-2 mb-2 w-full justify-center lg:justify-start"
       >
-        <div
-          class="size-10 rounded-corner-lg bg-primary text-on-primary flex items-center justify-center shadow-elevation-1 shrink-0"
-        >
-          <LuRss class="size-5" />
-        </div>
+        <img
+          :src="theme.appIconSrc"
+          alt="XRSS"
+          class="size-10 rounded-[12px] shadow-elevation-1 shrink-0"
+        />
         <div class="hidden lg:flex flex-col min-w-0">
           <span class="text-title-medium font-semibold text-on-surface leading-tight">XRSS</span>
           <span class="text-label-small text-on-surface-variant truncate">
@@ -173,11 +175,11 @@ async function handleLogout(): Promise<void> {
         <MdIconButton :title="t('nav.menu')" @click="drawerOpen = true">
           <LuMenu class="size-5" />
         </MdIconButton>
-        <div
-          class="size-7 rounded-corner-md bg-primary text-on-primary flex items-center justify-center shrink-0"
-        >
-          <LuRss class="size-3.5" />
-        </div>
+        <img
+          :src="theme.appIconSrc"
+          alt="XRSS"
+          class="size-7 rounded-[8px] shrink-0"
+        />
         <span class="text-title-medium font-semibold truncate ml-1">
           {{ activeMobileTitle }}
         </span>
@@ -237,11 +239,11 @@ async function handleLogout(): Promise<void> {
         >
           <div class="flex items-center justify-between gap-2 px-2 pb-3 mb-2 border-b border-outline-variant/40">
             <div class="flex items-center gap-3 min-w-0">
-              <div
-                class="size-9 rounded-corner-lg bg-primary text-on-primary flex items-center justify-center shadow-elevation-1 shrink-0"
-              >
-                <LuRss class="size-4.5" />
-              </div>
+              <img
+                :src="theme.appIconSrc"
+                alt="XRSS"
+                class="size-9 rounded-[11px] shadow-elevation-1 shrink-0"
+              />
               <div class="flex flex-col min-w-0">
                 <span class="text-title-medium font-semibold leading-tight">XRSS</span>
                 <span class="text-label-small text-on-surface-variant truncate">

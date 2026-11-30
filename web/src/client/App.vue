@@ -23,8 +23,8 @@ import {
 } from 'vue-icons-plus/lu'
 import { MdConfirmHost, MdEmptyState, MdIconButton, MdSnackbarHost } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
-import { useThemeStore } from '@/stores/theme'
-import type { ClientEntryDto } from './api'
+import { registerNativeIconSync, useThemeStore } from '@/stores/theme'
+import { clientApi, type ClientEntryDto } from './api'
 import AccountModal from './components/AccountModal.vue'
 import ReadingBottomBar from './components/ReadingBottomBar.vue'
 import ReadYouFilterBar from './components/ReadYouFilterBar.vue'
@@ -34,7 +34,7 @@ import TypographyDialog from './components/TypographyDialog.vue'
 import { resolveReaderFontFamily, useClientStore, type FlowFilter } from './stores/client'
 import { applyBionicReading, extractFirstImage, htmlToPlainText } from './utils/reading'
 
-useThemeStore()
+const theme = useThemeStore()
 const client = useClientStore()
 const snackbar = useSnackbarStore()
 
@@ -50,8 +50,28 @@ const speaking = ref(false)
 const fetchingFull = ref(false)
 
 onMounted(async () => {
+  registerNativeIconSync(async (icon) => {
+    await clientApi.setAppIcon(icon)
+  })
   try {
     await client.init()
+    const nativeIcon = await clientApi.getAppIcon().catch(() => null)
+    if (nativeIcon?.icon && nativeIcon.icon !== theme.appIcon) {
+      let hasLocalPref = false
+      try {
+        const raw = JSON.parse(localStorage.getItem('xrss.preferences') || '{}') as {
+          app_icon?: string
+        }
+        hasLocalPref = Boolean(raw.app_icon)
+      } catch {
+        hasLocalPref = false
+      }
+      if (hasLocalPref) {
+        void clientApi.setAppIcon(theme.appIcon).catch(() => {})
+      } else {
+        theme.setAppIcon(nativeIcon.icon, false)
+      }
+    }
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   }
@@ -69,6 +89,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  registerNativeIconSync(null)
   stopTts()
 })
 
@@ -233,7 +254,7 @@ async function handleFetchFull(entry: ClientEntryDto): Promise<void> {
   fetchingFull.value = true
   try {
     await client.fetchFullContent(entry)
-    snackbar.show('已提取原文正文')
+    snackbar.show('已提取全文')
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   } finally {
@@ -292,7 +313,7 @@ function toggleTts(): void {
   const entry = client.selectedEntry
   if (!entry) return
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    snackbar.show('当前平台不支持 Web Speech 朗读', 'error')
+    snackbar.show('当前平台不支持语音朗读', 'error')
     return
   }
   const text = `${entry.title}。${htmlToPlainText(entry.content)}`
@@ -343,11 +364,11 @@ function formatFullDate(iso: string): string {
         class="flex items-center justify-between gap-2 px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2.5 shrink-0"
       >
         <div class="flex items-center gap-2.5 min-w-0">
-          <div
-            class="size-9 rounded-[14px] bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-elevation-1"
-          >
-            <LuRss class="size-4.5" />
-          </div>
+          <img
+            :src="theme.appIconSrc"
+            alt="XRSS"
+            class="size-9 rounded-[12px] shrink-0 shadow-elevation-1"
+          />
           <span class="text-title-medium font-semibold text-on-surface tracking-tight truncate">
             XRSS
           </span>
@@ -583,7 +604,7 @@ function formatFullDate(iso: string): string {
         <MdEmptyState
           v-else-if="!client.entries.length"
           title="暂无文章"
-          description="点击顶部刷新或切换底部的星标 / 未读 / 全部筛选。"
+          description="点击顶部刷新，或切换底部筛选条件。"
         >
           <template #icon><LuInbox class="size-6" /></template>
         </MdEmptyState>
@@ -801,7 +822,7 @@ function formatFullDate(iso: string): string {
       <div v-else class="flex-1 flex items-center justify-center p-8 select-none">
         <MdEmptyState
           title="XRSS Reader"
-          description="从左侧文章流中选择一篇文章开始沉浸式阅读，支持全文抽取、仿生阅读、语音朗读与 Material You 动态色彩。"
+          description="从左侧选择一篇文章开始阅读。"
         >
           <template #icon><LuBookOpen class="size-7" /></template>
         </MdEmptyState>

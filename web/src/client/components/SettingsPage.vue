@@ -24,10 +24,12 @@ import {
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { SEED_PRESETS, useThemeStore } from '@/stores/theme'
+import { APP_ICON_PRESETS } from '@/theme/appIcons'
 import type { ThemeMode } from '@/theme/md3'
 import { clientApi, type PublicAccountDto } from '../api'
 import {
   buildReaderFontOptions,
+  buildUiFontOptions,
   resolveReaderFontFamily,
   useClientStore,
   type ReaderFontFamily,
@@ -63,19 +65,19 @@ const sections = computed(() => [
   {
     id: 'color' as const,
     title: '色彩与样式',
-    desc: '色彩模式、AMOLED 纯黑与 Material You 动态取色',
+    desc: '主题模式、应用图标、应用字体与配色',
     icon: LuPalette,
   },
   {
     id: 'reading' as const,
     title: '阅读与排版',
-    desc: '字体、字号、行高、仿生阅读与交互偏好',
+    desc: '正文字体、字号、行高与阅读交互',
     icon: LuType,
   },
   {
     id: 'language' as const,
     title: '语言与关于',
-    desc: locale.value === 'zh-CN' ? '简体中文 · XRSS Reader' : 'English · XRSS Reader',
+    desc: locale.value === 'zh-CN' ? '简体中文' : 'English',
     icon: LuGlobe,
   },
 ])
@@ -95,14 +97,18 @@ const languageOptions = [
   { value: 'en-US', label: 'English' },
 ]
 
+const uiFontOptions = computed(() =>
+  buildUiFontOptions(client.systemFonts, theme.uiFont),
+)
+
 const fontOptions = computed(() =>
   buildReaderFontOptions(client.systemFonts, client.readerPrefs.fontFamily),
 )
 
 const widthOptions = [
-  { value: 'narrow', label: '窄栏 (Compact)' },
-  { value: 'normal', label: '标准 (Standard)' },
-  { value: 'wide', label: '宽栏 (Wide)' },
+  { value: 'narrow', label: '窄栏' },
+  { value: 'normal', label: '标准' },
+  { value: 'wide', label: '宽栏' },
 ]
 
 const previewStyle = computed(() => {
@@ -158,7 +164,7 @@ async function selectAccount(acc: PublicAccountDto): Promise<void> {
 
 async function removeAccount(acc: PublicAccountDto): Promise<void> {
   const ok = await confirm.ask({
-    title: '移除账户 / Remove Account',
+    title: '移除账户',
     message: `确定要移除同步账户「${acc.name}」吗？`,
     confirmText: '移除',
     danger: true,
@@ -293,8 +299,8 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                       </span>
                     </div>
                     <div class="text-label-small text-on-surface-variant truncate mt-0.5">
-                      {{ acc.kind.toUpperCase() }}
-                      {{ acc.base_url ? `· ${acc.base_url}` : '· Offline SQLite' }}
+                      {{ acc.kind === 'local' ? '本地离线' : acc.kind.toUpperCase() }}
+                      {{ acc.base_url ? `· ${acc.base_url}` : '' }}
                     </div>
                   </div>
                   <MdIconButton
@@ -312,12 +318,23 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
           <!-- 2. Color & Style Sub-Page -->
           <template v-else-if="activeSection === 'color'">
             <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-5">
-              <MdSelect
-                :model-value="theme.mode"
-                :label="t('settings.themeMode')"
-                :options="modeOptions"
-                @update:model-value="onModeChange"
-              />
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <MdSelect
+                  :model-value="theme.mode"
+                  :label="t('settings.themeMode')"
+                  :options="modeOptions"
+                  @update:model-value="onModeChange"
+                />
+
+                <MdSelect
+                  :model-value="theme.uiFont"
+                  :label="t('settings.appFont')"
+                  searchable
+                  :search-placeholder="t('settings.searchFonts')"
+                  :options="uiFontOptions"
+                  @update:model-value="theme.setUiFont"
+                />
+              </div>
 
               <MdSwitch
                 :model-value="theme.amoledDark"
@@ -325,6 +342,33 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                 :description="t('settings.amoledHint')"
                 @update:model-value="theme.setAmoledDark"
               />
+            </MdCard>
+
+            <!-- App Icon Switcher -->
+            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-3.5">
+              <h3 class="text-title-medium text-on-surface">{{ t('settings.appIcon') }}</h3>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <button
+                  v-for="preset in APP_ICON_PRESETS"
+                  :key="preset.id"
+                  type="button"
+                  class="flex items-center gap-2.5 p-2.5 rounded-[16px] border transition-colors cursor-pointer text-left"
+                  :class="
+                    theme.appIcon === preset.id
+                      ? 'bg-secondary-container/75 border-primary text-on-secondary-container'
+                      : 'bg-surface-container-low border-outline-variant/40 text-on-surface hover:bg-surface-container-high'
+                  "
+                  @click="theme.setAppIcon(preset.id)"
+                >
+                  <img
+                    :src="preset.src"
+                    :alt="t(preset.labelKey)"
+                    class="size-10 rounded-[12px] shrink-0 shadow-elevation-1"
+                  />
+                  <span class="text-label-large font-medium truncate flex-1">{{ t(preset.labelKey) }}</span>
+                  <LuCheck v-if="theme.appIcon === preset.id" class="size-4 text-primary shrink-0" />
+                </button>
+              </div>
             </MdCard>
 
             <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-3.5">
@@ -367,10 +411,10 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               padding="lg"
               class="rounded-[24px] border border-outline-variant/40 bg-surface-container-low"
             >
-              <div class="text-label-medium text-primary mb-2">实时预览 / Preview</div>
+              <div class="text-label-medium text-primary mb-2">实时预览</div>
               <div :style="previewStyle" class="flex flex-col gap-2 text-on-surface">
                 <h3 class="text-[1.25em] font-semibold leading-snug">
-                  Material You 阅读排版预览
+                  阅读排版预览
                 </h3>
                 <!-- eslint-disable-next-line vue/no-v-html -->
                 <div class="text-on-surface/90" v-html="previewBodyHtml" />
@@ -381,7 +425,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <MdSelect
                   :model-value="client.readerPrefs.fontFamily"
-                  label="字体 / Font"
+                  label="正文字体"
                   searchable
                   search-placeholder="搜索系统字体..."
                   :options="fontOptions"
@@ -389,7 +433,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                 />
                 <MdSelect
                   :model-value="client.readerPrefs.maxWidth"
-                  label="正文宽度 / Width"
+                  label="正文宽度"
                   :options="widthOptions"
                   @update:model-value="(v) => (client.readerPrefs.maxWidth = v as ReaderWidth)"
                 />
@@ -397,7 +441,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
               <div class="flex flex-col gap-1.5">
                 <div class="flex justify-between text-label-large">
-                  <span class="text-on-surface-variant">字号 / Font Size</span>
+                  <span class="text-on-surface-variant">字号</span>
                   <span class="text-primary font-medium">{{ client.readerPrefs.fontSize }}px</span>
                 </div>
                 <MdSlider
@@ -405,13 +449,13 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                   :min="14"
                   :max="24"
                   :step="1"
-                  aria-label="Font size"
+                  aria-label="字号"
                 />
               </div>
 
               <div class="flex flex-col gap-1.5">
                 <div class="flex justify-between text-label-large">
-                  <span class="text-on-surface-variant">行高 / Line Height</span>
+                  <span class="text-on-surface-variant">行高</span>
                   <span class="text-primary font-medium">
                     {{ client.readerPrefs.lineHeight.toFixed(1) }}
                   </span>
@@ -421,14 +465,14 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                   :min="1.4"
                   :max="2.2"
                   :step="0.1"
-                  aria-label="Line height"
+                  aria-label="行高"
                 />
               </div>
 
               <div class="flex flex-col gap-3 pt-2 border-t border-outline-variant/35">
                 <MdSwitch
                   v-model="client.readerPrefs.bionicReading"
-                  label="仿生阅读 / Bionic Reading"
+                  label="仿生阅读"
                   description="加粗英文单词前半段以提升扫读速度"
                 />
                 <MdSwitch
@@ -455,11 +499,18 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               />
             </MdCard>
 
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-2">
-              <div class="text-title-medium text-on-surface">XRSS Reader</div>
-              <p class="text-body-small text-on-surface-variant leading-relaxed">
-                基于 Tauri v2 + Vue 3 + Material Design 3 构建的跨平台 RSS 阅读客户端，支持离线 SQLite 账户、XRSS / Miniflux v1、Fever API 与 Google Reader / FreshRSS 同步协议。
-              </p>
+            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex items-center gap-3.5">
+              <img
+                :src="theme.appIconSrc"
+                alt="XRSS"
+                class="size-12 rounded-[14px] shrink-0 shadow-elevation-1"
+              />
+              <div class="min-w-0">
+                <div class="text-title-medium text-on-surface">XRSS</div>
+                <p class="text-body-small text-on-surface-variant leading-relaxed mt-0.5">
+                  跨平台 RSS 阅读客户端，支持本地离线阅读与 Miniflux、Fever、Google Reader 同步协议。
+                </p>
+              </div>
             </MdCard>
           </template>
         </div>
