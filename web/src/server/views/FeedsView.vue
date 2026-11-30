@@ -342,16 +342,17 @@ async function handleDeleteFeed(feed: FeedDto): Promise<void> {
     <!-- Add Feed Dialog -->
     <MdDialog :open="addOpen" :title="t('feeds.addFeed')" @close="addOpen = false">
       <div class="flex flex-col gap-3.5">
-        <div class="flex items-end gap-2">
+        <div class="flex flex-col sm:flex-row sm:items-end gap-2">
           <MdTextField
             v-model="addUrl"
             :label="t('feeds.feedUrl')"
             placeholder="https://example.com or https://example.com/rss.xml"
+            class="flex-1"
           />
           <MdButton
             variant="tonal"
             :loading="discovering"
-            class="shrink-0 h-11"
+            class="shrink-0 h-11 self-end sm:self-auto"
             @click="handleDiscover"
           >
             <LuCompass class="size-4" />

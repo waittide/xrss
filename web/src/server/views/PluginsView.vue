@@ -876,14 +876,14 @@ function switchTab(next: 'installed' | 'market'): void {
       @close="testOpen = false"
     >
       <div v-if="testPlugin" class="flex flex-col gap-4">
-        <div class="flex items-end gap-2">
+        <div class="flex flex-col sm:flex-row sm:items-end gap-2">
           <MdTextField
             v-model="testRoutePath"
             :label="t('plugins.routePath')"
             placeholder="/path/to/route"
             class="flex-1"
           />
-          <MdButton :loading="testing" class="shrink-0 h-11" @click="runRouteTest">
+          <MdButton :loading="testing" class="shrink-0 h-11 self-end sm:self-auto" @click="runRouteTest">
             <LuPlay class="size-4" />
             <span>{{ t('plugins.runTest') }}</span>
           </MdButton>

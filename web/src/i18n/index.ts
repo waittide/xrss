@@ -17,6 +17,8 @@ const messages = {
       opml: 'OPML',
       settings: '设置',
       logout: '退出登录',
+      more: '更多',
+      menu: '导航菜单',
     },
     auth: {
       setupTitle: '初始化 XRSS 服务端',
@@ -207,6 +209,8 @@ const messages = {
       opml: 'OPML',
       settings: 'Settings',
       logout: 'Sign out',
+      more: 'More',
+      menu: 'Menu',
     },
     auth: {
       setupTitle: 'Initialize XRSS Server',

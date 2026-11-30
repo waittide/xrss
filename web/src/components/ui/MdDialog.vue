@@ -30,11 +30,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim/50 backdrop-blur-[2px]"
+      class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-scrim/50 backdrop-blur-[2px]"
       @click.self="emit('close')"
     >
       <div
-        class="w-full rounded-corner-xl bg-surface-container-high text-on-surface shadow-elevation-3 p-6 max-h-[90vh] flex flex-col gap-4"
+        class="w-full rounded-corner-xl bg-surface-container-high text-on-surface shadow-elevation-3 p-4 sm:p-6 max-h-[90dvh] flex flex-col gap-4"
         :class="maxWidth"
       >
         <div v-if="title" class="text-headline-small text-on-surface font-normal">

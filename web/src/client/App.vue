@@ -242,14 +242,14 @@ function formatDate(iso: string): string {
 </script>
 
 <template>
-  <div class="h-dvh w-full flex overflow-hidden bg-surface text-on-surface select-none">
+  <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-none">
     <!-- COLUMN 1: Feeds & Multi-Account Sidebar (ReadYou FeedsPage) -->
     <aside
-      class="flex-col w-full sm:w-68 lg:w-72 shrink-0 bg-surface-container border-r border-outline-variant/40 overflow-hidden"
+      class="flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-68 lg:w-72 shrink-0 bg-surface-container border-r border-outline-variant/40 overflow-hidden"
       :class="mobilePane === 'feeds' ? 'flex' : 'hidden sm:flex'"
     >
       <!-- Account Header -->
-      <div class="flex items-center justify-between gap-2 px-3.5 pt-3.5 pb-2">
+      <div class="flex items-center justify-between gap-2 px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2">
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
           <div
             class="size-9 rounded-corner-lg bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-elevation-1"
@@ -392,14 +392,14 @@ function formatDate(iso: string): string {
 
     <!-- COLUMN 2: Flow Article Stream (ReadYou FlowPage) -->
     <section
-      class="flex-col w-full lg:w-[390px] xl:w-[420px] shrink-0 bg-surface-container-low border-r border-outline-variant/40 overflow-hidden"
+      class="flex-1 min-h-0 flex-col w-full lg:w-[390px] xl:w-[420px] lg:flex-none shrink-0 bg-surface-container-low border-r border-outline-variant/40 overflow-hidden"
       :class="[
         mobilePane === 'flow' ? 'flex' : 'hidden',
-        client.selectedEntry ? 'sm:hidden lg:flex' : 'sm:flex sm:flex-1 lg:flex-none',
+        client.selectedEntry ? 'sm:hidden lg:flex' : 'sm:flex',
       ]"
     >
       <!-- Flow Header -->
-      <div class="flex flex-col gap-2.5 p-3.5 border-b border-outline-variant/35">
+      <div class="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-outline-variant/35">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <MdIconButton class="sm:hidden" @click="mobilePane = 'feeds'">
@@ -544,7 +544,7 @@ function formatDate(iso: string): string {
 
     <!-- COLUMN 3: Reading Pane (ReadYou ReadingPage) -->
     <main
-      class="flex-1 min-w-0 flex-col bg-surface overflow-hidden select-text"
+      class="flex-1 min-w-0 min-h-0 flex-col bg-surface overflow-hidden select-text"
       :class="[
         mobilePane === 'reading' ? 'flex' : 'hidden',
         client.selectedEntry ? 'sm:flex' : 'lg:flex',
@@ -553,7 +553,7 @@ function formatDate(iso: string): string {
       <template v-if="client.selectedEntry">
         <!-- Sticky MD3 Reading Toolbar -->
         <header
-          class="flex items-center justify-between gap-2 h-14 px-3.5 border-b border-outline-variant/35 bg-surface-container-low shrink-0 select-none"
+          class="flex items-center justify-between gap-2 min-h-14 px-3.5 pt-[env(safe-area-inset-top)] border-b border-outline-variant/35 bg-surface-container-low shrink-0 select-none"
         >
           <div class="flex items-center gap-1 min-w-0">
             <MdIconButton
@@ -679,7 +679,7 @@ function formatDate(iso: string): string {
     <!-- Compact Mobile Bottom Bar -->
     <nav
       v-if="mobilePane !== 'reading'"
-      class="fixed bottom-0 inset-x-0 z-30 flex sm:hidden items-center justify-around h-16 bg-surface-container border-t border-outline-variant/40"
+      class="shrink-0 flex sm:hidden items-center justify-around bg-surface-container border-t border-outline-variant/40 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
     >
       <button
         type="button"

@@ -232,7 +232,7 @@ function stripExcerpt(html: string): string {
 </script>
 
 <template>
-  <div class="flex flex-1 h-[calc(100dvh-3.5rem)] sm:h-dvh overflow-hidden">
+  <div class="flex flex-1 min-h-0 overflow-hidden">
     <!-- Entry List Pane -->
     <section
       class="flex flex-col w-full md:w-[390px] lg:w-[420px] shrink-0 border-r border-outline-variant/40 bg-surface-container-lowest"

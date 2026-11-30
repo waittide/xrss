@@ -167,13 +167,14 @@ async function copyText(text: string): Promise<void> {
       <div v-else-if="activeTab === 'api_keys'" class="flex flex-col gap-4">
         <MdCard variant="filled" padding="lg" class="flex flex-col gap-4">
           <p class="text-body-medium text-on-surface-variant">{{ t('settings.apiKeyDesc') }}</p>
-          <div class="flex items-end gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-end gap-2">
             <MdTextField
               v-model="newKeyDesc"
               :label="t('settings.apiKeyLabel')"
               placeholder="ReadYou / Reeder / CLI"
+              class="flex-1"
             />
-            <MdButton :loading="creatingKey" class="shrink-0 h-11" @click="handleCreateApiKey">
+            <MdButton :loading="creatingKey" class="shrink-0 h-11 self-end sm:self-auto" @click="handleCreateApiKey">
               <LuPlus class="size-4" />
               <span>{{ t('settings.createApiKey') }}</span>
             </MdButton>
