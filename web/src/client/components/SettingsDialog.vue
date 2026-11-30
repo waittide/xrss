@@ -2,6 +2,7 @@
 import { LuTrash2 } from 'vue-icons-plus/lu'
 import AppearancePanel from '@/components/AppearancePanel.vue'
 import { MdButton, MdCard, MdDialog, MdIconButton } from '@/components/ui'
+import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type PublicAccountDto } from '../api'
 import { useClientStore } from '../stores/client'
@@ -16,10 +17,17 @@ const emit = defineEmits<{
 }>()
 
 const client = useClientStore()
+const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
 
 async function removeAccount(acc: PublicAccountDto): Promise<void> {
-  if (!window.confirm(`Remove account "${acc.name}"?`)) return
+  const ok = await confirm.ask({
+    title: '移除账户 / Remove Account',
+    message: `确定要移除同步账户「${acc.name}」吗？`,
+    confirmText: '移除',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await clientApi.deleteAccount(acc.id)
     await client.reloadAccounts()

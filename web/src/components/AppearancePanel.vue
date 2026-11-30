@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { LuCheck, LuMonitor, LuMoon, LuSun } from 'vue-icons-plus/lu'
-import { MdCard, MdChip, MdSwitch } from '@/components/ui'
+import { MdCard, MdChip, MdColorPicker, MdSwitch } from '@/components/ui'
 import { SEED_PRESETS, useThemeStore } from '@/stores/theme'
 import type { ThemeMode } from '@/theme/md3'
 
@@ -19,10 +19,9 @@ function setLocale(next: 'zh-CN' | 'en-US'): void {
   theme.setLanguage(next)
 }
 
-function onCustomColor(event: Event): void {
-  const input = event.target as HTMLInputElement
-  if (input.value) {
-    theme.setSeed(input.value)
+function onCustomColor(hex: string): void {
+  if (hex) {
+    theme.setSeed(hex)
   }
 }
 </script>
@@ -74,17 +73,11 @@ function onCustomColor(event: Event): void {
           />
         </button>
 
-        <label
-          class="inline-flex items-center gap-2 h-11 px-3.5 rounded-corner-full bg-surface-container-high text-label-large text-on-surface cursor-pointer"
-        >
-          <input
-            type="color"
-            :value="theme.seed"
-            class="size-6 rounded-corner-full border-0 bg-transparent cursor-pointer"
-            @input="onCustomColor"
-          />
-          <span>{{ t('settings.customSeed') }}</span>
-        </label>
+        <MdColorPicker
+          :model-value="theme.seed"
+          :label="t('settings.customSeed')"
+          @update:model-value="onCustomColor"
+        />
       </div>
     </MdCard>
 

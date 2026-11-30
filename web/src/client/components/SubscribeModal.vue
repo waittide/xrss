@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { LuCompass, LuDownload, LuUpload } from 'vue-icons-plus/lu'
-import { MdButton, MdChip, MdDialog, MdTextField } from '@/components/ui'
+import { MdButton, MdChip, MdDialog, MdSelect, MdTextField } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type ClientDiscoveredFeedDto } from '../api'
 import { useClientStore } from '../stores/client'
@@ -28,6 +28,10 @@ const opmlText = ref('')
 
 const isLocal = computed(() => client.activeAccount?.kind === 'local')
 const categories = computed(() => client.sidebar.categories)
+const categoryOptions = computed(() => [
+  { value: '', label: '默认分组' },
+  ...categories.value.map((c) => ({ value: c.id, label: c.title })),
+])
 
 async function handleDiscover(): Promise<void> {
   if (!url.value.trim()) return
@@ -151,16 +155,12 @@ async function handleExportOpml(): Promise<void> {
           </button>
         </div>
 
-        <label v-if="categories.length" class="flex flex-col gap-1.5">
-          <span class="text-label-medium text-on-surface-variant px-1">分组 / Category</span>
-          <select
-            v-model="categoryId"
-            class="h-11 rounded-corner-md border border-outline-variant bg-surface-container-lowest px-3 text-body-medium text-on-surface outline-none focus:border-primary"
-          >
-            <option value="">默认分组</option>
-            <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.title }}</option>
-          </select>
-        </label>
+        <MdSelect
+          v-if="categories.length"
+          v-model="categoryId"
+          label="分组 / Category"
+          :options="categoryOptions"
+        />
 
         <MdTextField v-model="title" label="自定义名称（可选）" />
       </template>

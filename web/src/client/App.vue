@@ -23,7 +23,7 @@ import {
   LuVolumeX,
   LuX,
 } from 'vue-icons-plus/lu'
-import { MdButton, MdEmptyState, MdIconButton, MdSnackbarHost } from '@/components/ui'
+import { MdButton, MdConfirmHost, MdEmptyState, MdIconButton, MdSelect, MdSnackbarHost } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useThemeStore } from '@/stores/theme'
 import type { ClientEntryDto } from './api'
@@ -256,15 +256,13 @@ function formatDate(iso: string): string {
           >
             <LuRss class="size-4.5" />
           </div>
-          <select
-            :value="client.activeAccountId"
-            class="flex-1 min-w-0 h-9 rounded-corner-full bg-surface-container-high px-3 text-label-large text-on-surface outline-none cursor-pointer truncate"
-            @change="client.selectAccount(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="acc in client.accounts" :key="acc.id" :value="acc.id">
-              {{ acc.name }} ({{ acc.kind }})
-            </option>
-          </select>
+          <MdSelect
+            :model-value="client.activeAccountId"
+            variant="pill"
+            class="flex-1 min-w-0"
+            :options="client.accounts.map((acc) => ({ value: acc.id, label: `${acc.name} (${acc.kind})` }))"
+            @update:model-value="client.selectAccount"
+          />
         </div>
 
         <div class="flex items-center shrink-0">
@@ -759,5 +757,6 @@ function formatDate(iso: string): string {
       "
     />
     <MdSnackbarHost />
+    <MdConfirmHost />
   </div>
 </template>

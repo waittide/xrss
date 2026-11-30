@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MdButton, MdChip, MdDialog, MdSwitch } from '@/components/ui'
+import { MdButton, MdChip, MdDialog, MdSlider, MdSwitch } from '@/components/ui'
 import { useClientStore, type ReaderFontFamily, type ReaderWidth } from '../stores/client'
 
 defineProps<{
@@ -47,13 +47,12 @@ const widths: { id: ReaderWidth; label: string }[] = [
           <span class="text-on-surface-variant">字号 / Font Size</span>
           <span class="text-primary font-medium">{{ client.readerPrefs.fontSize }}px</span>
         </div>
-        <input
-          v-model.number="client.readerPrefs.fontSize"
-          type="range"
-          min="14"
-          max="24"
-          step="1"
-          class="w-full accent-primary cursor-pointer"
+        <MdSlider
+          v-model="client.readerPrefs.fontSize"
+          :min="14"
+          :max="24"
+          :step="1"
+          aria-label="Font size"
         />
       </div>
 
@@ -62,13 +61,12 @@ const widths: { id: ReaderWidth; label: string }[] = [
           <span class="text-on-surface-variant">行高 / Line Height</span>
           <span class="text-primary font-medium">{{ client.readerPrefs.lineHeight.toFixed(1) }}</span>
         </div>
-        <input
-          v-model.number="client.readerPrefs.lineHeight"
-          type="range"
-          min="1.4"
-          max="2.2"
-          step="0.1"
-          class="w-full accent-primary cursor-pointer"
+        <MdSlider
+          v-model="client.readerPrefs.lineHeight"
+          :min="1.4"
+          :max="2.2"
+          :step="0.1"
+          aria-label="Line height"
         />
       </div>
 
