@@ -138,8 +138,10 @@ def patch_main_activity(main_dir: pathlib.Path) -> None:
 
     kotlin_src = f"""package {pkg_name}
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -164,6 +166,12 @@ class MainActivity : TauriActivity() {{
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, webBackCallback)
+        applyTaskDescriptionIcon(readDesiredIconFromDisk())
+    }}
+
+    override fun onResume() {{
+        super.onResume()
+        applyTaskDescriptionIcon(readDesiredIconFromDisk())
     }}
 
     override fun onWebViewCreate(webView: WebView) {{
@@ -183,42 +191,105 @@ class MainActivity : TauriActivity() {{
         syncLauncherIconFromDisk()
     }}
 
-    private fun syncLauncherIconFromDisk() {{
+    private fun readDesiredIconFromDisk(): String {{
+        val baseDataDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {{
+            dataDir
+        }} else {{
+            File(applicationInfo.dataDir)
+        }}
+        val candidates = listOf(
+            File(File(baseDataDir, packageName), "app_icon"),
+            File(filesDir, "app_icon"),
+            File(baseDataDir, "app_icon"),
+        )
+        val found = candidates
+            .filter {{ it.isFile }}
+            .maxByOrNull {{ it.lastModified() }}
         val desired = try {{
-            val f = File(filesDir, "app_icon")
-            if (f.isFile) f.readText().trim().lowercase() else "cobalt"
+            found?.readText()?.trim()?.lowercase() ?: "cobalt"
         }} catch (_: Throwable) {{
             "cobalt"
         }}
-        val targetId = if (ALIAS_SPECS.any {{ it.first == desired }}) desired else "cobalt"
-        val pm = packageManager
-        for ((id, suffix) in ALIAS_SPECS) {{
-            val component = ComponentName(packageName, packageName + suffix)
-            val newState = if (id == targetId) {{
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            }} else {{
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        return if (ALIAS_SPECS.any {{ it.id == desired }}) desired else "cobalt"
+    }}
+
+    private fun applyTaskDescriptionIcon(variant: String) {{
+        try {{
+            val resId = resources.getIdentifier("ic_launcher_$variant", "mipmap", packageName)
+            if (resId == 0) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+                setTaskDescription(
+                    ActivityManager.TaskDescription.Builder()
+                        .setIcon(resId)
+                        .build()
+                )
+            }} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {{
+                @Suppress("DEPRECATION")
+                setTaskDescription(ActivityManager.TaskDescription(title?.toString(), resId))
             }}
-            try {{
-                if (pm.getComponentEnabledSetting(component) != newState) {{
-                    pm.setComponentEnabledSetting(
-                        component,
-                        newState,
-                        PackageManager.DONT_KILL_APP,
-                    )
-                }}
-            }} catch (_: Throwable) {{
-                // ignore launcher toggle failure
-            }}
+        }} catch (_: Throwable) {{
+            // ignore OEM task description errors
         }}
     }}
 
+    private fun isAliasEffectivelyEnabled(
+        pm: PackageManager,
+        cn: ComponentName,
+        defaultEnabled: Boolean,
+    ): Boolean {{
+        return when (pm.getComponentEnabledSetting(cn)) {{
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> false
+            else -> defaultEnabled
+        }}
+    }}
+
+    private fun syncLauncherIconFromDisk() {{
+        val targetId = readDesiredIconFromDisk()
+        applyTaskDescriptionIcon(targetId)
+        val pm = packageManager
+        val targetSpec = ALIAS_SPECS.firstOrNull {{ it.id == targetId }} ?: return
+        val targetCn = ComponentName(packageName, packageName + targetSpec.suffix)
+
+        // Enable target alias FIRST so the app always has an active LAUNCHER activity.
+        try {{
+            if (!isAliasEffectivelyEnabled(pm, targetCn, targetSpec.defaultEnabled)) {{
+                pm.setComponentEnabledSetting(
+                    targetCn,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }}
+            for (spec in ALIAS_SPECS) {{
+                if (spec.id == targetId) continue
+                val otherCn = ComponentName(packageName, packageName + spec.suffix)
+                if (isAliasEffectivelyEnabled(pm, otherCn, spec.defaultEnabled)) {{
+                    pm.setComponentEnabledSetting(
+                        otherCn,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP,
+                    )
+                }}
+            }}
+        }} catch (_: Throwable) {{
+            // ignore launcher toggle failure
+        }}
+    }}
+
+    private data class AliasSpec(
+        val id: String,
+        val suffix: String,
+        val defaultEnabled: Boolean,
+    )
+
     companion object {{
         private val ALIAS_SPECS = listOf(
-            "cobalt" to ".LauncherCobalt",
-            "porcelain" to ".LauncherPorcelain",
-            "obsidian" to ".LauncherObsidian",
-            "amber" to ".LauncherAmber",
+            AliasSpec("cobalt", ".LauncherCobalt", true),
+            AliasSpec("porcelain", ".LauncherPorcelain", false),
+            AliasSpec("obsidian", ".LauncherObsidian", false),
+            AliasSpec("amber", ".LauncherAmber", false),
         )
     }}
 }}
