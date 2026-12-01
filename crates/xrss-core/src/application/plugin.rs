@@ -14,8 +14,7 @@ use crate::infra::security::{sha256_hex, validate_remote_url};
 use crate::plugin::render::PluginFeedData;
 use crate::plugin::runtime::{execute_plugin_route, extract_plugin_manifest};
 
-pub const DEFAULT_MARKET_INDEX_URL: &str =
-    "https://raw.githubusercontent.com/waittide/xrss-source/main/index.min.json";
+pub use crate::domain::plugin::DEFAULT_MARKET_INDEX_URL;
 const MAX_PLUGIN_CODE_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

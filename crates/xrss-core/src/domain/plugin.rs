@@ -4,6 +4,12 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::domain::error::{DomainError, DomainResult};
+
+/// Default official external XRSS plugin hub index (no built-in plugins are bundled in XRSS).
+pub const DEFAULT_MARKET_INDEX_URL: &str =
+    "https://raw.githubusercontent.com/waittide/xrss-source/main/index.min.json";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PluginRouteMeta {
     pub path: String,
@@ -81,4 +87,16 @@ pub struct UserPlugin {
     pub settings_values: HashMap<String, Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl UserPlugin {
+    pub fn ensure_enabled(&self) -> DomainResult<()> {
+        if !self.enabled {
+            return Err(DomainError::Validation(format!(
+                "plugin '{}' is disabled",
+                self.plugin_id
+            )));
+        }
+        Ok(())
+    }
 }

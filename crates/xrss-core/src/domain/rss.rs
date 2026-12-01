@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::domain::error::{DomainError, DomainResult};
@@ -42,6 +42,24 @@ pub struct Category {
     pub hide_globally: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl Category {
+    pub fn normalize_title(raw: &str) -> DomainResult<String> {
+        let title = raw.trim();
+        if title.is_empty() {
+            return Err(DomainError::Validation(
+                "category title cannot be empty".into(),
+            ));
+        }
+        Ok(title.to_string())
+    }
+
+    pub fn rename(&mut self, raw_title: &str, now: Timestamp) -> DomainResult<()> {
+        self.title = Self::normalize_title(raw_title)?;
+        self.updated_at = now;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,6 +109,45 @@ pub struct Feed {
     pub updated_at: Timestamp,
 }
 
+impl Feed {
+    pub fn record_fetch_not_modified(&mut self, now: Timestamp, polling_interval_secs: i64) {
+        self.checked_at = Some(now);
+        self.next_check_at = Some(now + SignedDuration::from_secs(polling_interval_secs));
+        self.parsing_error_message.clear();
+        self.parsing_error_count = 0;
+        self.updated_at = now;
+    }
+
+    pub fn record_fetch_success(
+        &mut self,
+        etag: Option<String>,
+        last_modified: Option<String>,
+        now: Timestamp,
+        polling_interval_secs: i64,
+    ) {
+        if let Some(etag) = etag {
+            self.etag_header = etag;
+        }
+        if let Some(lm) = last_modified {
+            self.last_modified_header = lm;
+        }
+        self.checked_at = Some(now);
+        self.next_check_at = Some(now + SignedDuration::from_secs(polling_interval_secs));
+        self.parsing_error_message.clear();
+        self.parsing_error_count = 0;
+        self.updated_at = now;
+    }
+
+    pub fn record_fetch_failure(&mut self, error: impl Into<String>, now: Timestamp) {
+        self.checked_at = Some(now);
+        self.parsing_error_count += 1;
+        self.parsing_error_message = error.into();
+        let backoff = (300i64 * (1i64 << self.parsing_error_count.min(6))).min(86_400);
+        self.next_check_at = Some(now + SignedDuration::from_secs(backoff));
+        self.updated_at = now;
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Enclosure {
     pub id: i64,
@@ -122,6 +179,19 @@ pub struct Entry {
     pub reading_time: i32,
     pub tags: Vec<String>,
     pub enclosures: Vec<Enclosure>,
+}
+
+impl Entry {
+    pub fn mark_status(&mut self, status: EntryStatus, now: Timestamp) {
+        self.status = status;
+        self.changed_at = now;
+    }
+
+    pub fn toggle_starred(&mut self, now: Timestamp) -> bool {
+        self.starred = !self.starred;
+        self.changed_at = now;
+        self.starred
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

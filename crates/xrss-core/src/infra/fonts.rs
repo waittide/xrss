@@ -6,62 +6,9 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::domain::error::{DomainError, DomainResult};
+pub use crate::domain::font::{CustomFont, FontFormat, MAX_FONT_FILE_BYTES, MAX_STORED_FONTS};
 
-pub const MAX_FONT_FILE_BYTES: usize = 32 * 1024 * 1024;
-pub const MAX_STORED_FONTS: usize = 64;
 const MANIFEST_FILE: &str = "manifest.json";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FontFormat {
-    Ttf,
-    Otf,
-    Woff,
-    Woff2,
-}
-
-impl FontFormat {
-    pub fn extension(self) -> &'static str {
-        match self {
-            Self::Ttf => "ttf",
-            Self::Otf => "otf",
-            Self::Woff => "woff",
-            Self::Woff2 => "woff2",
-        }
-    }
-
-    pub fn mime_type(self) -> &'static str {
-        match self {
-            Self::Ttf => "font/ttf",
-            Self::Otf => "font/otf",
-            Self::Woff => "font/woff",
-            Self::Woff2 => "font/woff2",
-        }
-    }
-
-    pub fn detect(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < 4 {
-            return None;
-        }
-        match &bytes[..4] {
-            b"wOF2" => Some(Self::Woff2),
-            b"wOFF" => Some(Self::Woff),
-            b"OTTO" => Some(Self::Otf),
-            [0x00, 0x01, 0x00, 0x00] | b"true" | b"typ1" => Some(Self::Ttf),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CustomFont {
-    pub id: String,
-    pub name: String,
-    pub file_name: String,
-    pub format: FontFormat,
-    pub size_bytes: u64,
-    pub created_at: Timestamp,
-}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct FontManifest {
@@ -135,19 +82,7 @@ impl FsFontStore {
         custom_name: Option<&str>,
         bytes: &[u8],
     ) -> DomainResult<CustomFont> {
-        if bytes.is_empty() {
-            return Err(DomainError::Validation("font file cannot be empty".into()));
-        }
-        if bytes.len() > MAX_FONT_FILE_BYTES {
-            return Err(DomainError::Validation(format!(
-                "font file exceeds max size ({MAX_FONT_FILE_BYTES} bytes)"
-            )));
-        }
-        let format = FontFormat::detect(bytes).ok_or_else(|| {
-            DomainError::Validation(
-                "unsupported font file format (supported: TTF, OTF, WOFF, WOFF2)".into(),
-            )
-        })?;
+        let format = CustomFont::validate_payload(bytes)?;
 
         let clean_file_name = std::path::Path::new(file_name)
             .file_name()

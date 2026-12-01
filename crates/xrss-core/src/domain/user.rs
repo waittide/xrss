@@ -1,8 +1,8 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::application::plugin::DEFAULT_MARKET_INDEX_URL;
 use crate::domain::error::{DomainError, DomainResult};
+use crate::domain::plugin::DEFAULT_MARKET_INDEX_URL;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -123,6 +123,40 @@ pub struct User {
 impl User {
     pub fn is_admin(&self) -> bool {
         self.role.is_admin()
+    }
+
+    pub fn ensure_active(&self) -> DomainResult<()> {
+        if !self.is_active {
+            return Err(DomainError::Forbidden("account is disabled".into()));
+        }
+        Ok(())
+    }
+
+    pub fn normalize_username(raw: &str) -> DomainResult<String> {
+        let trimmed = raw.trim();
+        if trimmed.len() < 2 || trimmed.len() > 64 {
+            return Err(DomainError::Validation(
+                "username must be between 2 and 64 characters".into(),
+            ));
+        }
+        if !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '@'))
+        {
+            return Err(DomainError::Validation(
+                "username contains unsupported characters".into(),
+            ));
+        }
+        Ok(trimmed.to_string())
+    }
+
+    pub fn validate_password(raw: &str) -> DomainResult<()> {
+        if raw.len() < 6 {
+            return Err(DomainError::Validation(
+                "password must be at least 6 characters".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
