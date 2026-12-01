@@ -9,7 +9,7 @@ import {
 import { MdEmptyState, MdIconButton } from '@/components/ui'
 import type { ClientEntryDto } from '../api'
 import { resolveReaderFontFamily, useClientStore } from '../stores/client'
-import { applyBionicReading } from '../utils/reading'
+import { enhanceArticleHtml } from '../utils/reading'
 import ReadingBottomBar from './ReadingBottomBar.vue'
 
 const props = defineProps<{
@@ -54,17 +54,19 @@ function onScroll(): void {
 const renderedContent = computed(() => {
   const html = props.entry?.content || ''
   if (!html) return ''
-  return client.readerPrefs.bionicReading ? applyBionicReading(html) : html
+  return enhanceArticleHtml(html, { bionicReading: client.readerPrefs.bionicReading })
 })
 
 const articleStyle = computed(() => {
   const p = client.readerPrefs
   const maxWidth =
     p.maxWidth === 'narrow' ? '58ch' : p.maxWidth === 'wide' ? '82ch' : '68ch'
+  const imageRadius = Math.max(0, Math.min(32, Number(p.imageBorderRadius ?? 12)))
   return {
     fontFamily: resolveReaderFontFamily(p.fontFamily),
     fontSize: `${p.fontSize}px`,
     lineHeight: String(p.lineHeight),
+    imageBorderRadius: `${imageRadius}px`,
     maxWidth,
   }
 })
@@ -128,10 +130,10 @@ function onArticleBodyClick(e: MouseEvent): void {
       <!-- Editorial Reading Stage -->
       <div
         ref="scrollRef"
-        class="flex-1 overflow-y-auto px-5 sm:px-10 lg:px-14 py-7"
+        class="flex-1 overflow-y-auto overflow-x-hidden px-5 sm:px-10 lg:px-14 py-7"
         @scroll.passive="onScroll"
       >
-        <div class="mx-auto" :style="{ maxWidth: articleStyle.maxWidth }">
+        <div class="mx-auto w-full min-w-0" :style="{ maxWidth: articleStyle.maxWidth }">
           <div class="flex flex-wrap items-center gap-2 text-label-medium text-on-surface-variant mb-3">
             <span
               class="px-2.5 py-0.5 rounded-corner-full bg-secondary-container/70 text-on-secondary-container font-medium"
@@ -145,7 +147,7 @@ function onArticleBodyClick(e: MouseEvent): void {
           </div>
 
           <h1
-            class="text-headline-small sm:text-headline-medium font-semibold text-on-surface leading-snug tracking-tight"
+            class="text-headline-small sm:text-headline-medium font-semibold text-on-surface leading-snug tracking-tight break-words"
           >
             {{ entry.title }}
           </h1>
@@ -159,6 +161,7 @@ function onArticleBodyClick(e: MouseEvent): void {
               fontFamily: articleStyle.fontFamily,
               fontSize: articleStyle.fontSize,
               lineHeight: articleStyle.lineHeight,
+              '--xrss-image-radius': articleStyle.imageBorderRadius,
             }"
             @click="onArticleBodyClick"
             v-html="renderedContent"
