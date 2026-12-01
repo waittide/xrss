@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use jiff::{SignedDuration, Timestamp};
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tracing::warn;
 
 use crate::application::plugin::PluginService;
@@ -30,6 +32,7 @@ pub struct RssService {
     entries: Arc<dyn EntryRepository>,
     fetcher: FeedFetcher,
     plugins: PluginService,
+    allow_private_ips: bool,
     polling_interval_secs: i64,
 }
 
@@ -52,6 +55,7 @@ impl RssService {
             entries,
             fetcher,
             plugins,
+            allow_private_ips,
             polling_interval_secs: polling_interval_secs.max(60) as i64,
         })
     }
@@ -383,6 +387,9 @@ impl RssService {
         if let Some(url) = input.feed_url {
             let trimmed = url.trim();
             if !trimmed.is_empty() {
+                if parse_plugin_feed_url(trimmed).is_none() {
+                    crate::infra::security::validate_remote_url(trimmed, self.allow_private_ips)?;
+                }
                 feed.feed_url = trimmed.to_string();
             }
         }
@@ -556,23 +563,42 @@ impl RssService {
     }
 
     async fn refresh_feed_batch(&self, feeds: Vec<Feed>) -> RefreshSummary {
+        const MAX_CONCURRENT_REFRESHES: usize = 6;
         let mut summary = RefreshSummary {
             total_feeds: feeds.len(),
             refreshed: 0,
             new_entries: 0,
             failed: 0,
         };
+        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_REFRESHES));
+        let mut join_set = JoinSet::new();
+
         for feed in feeds {
             if feed.disabled {
                 continue;
             }
-            match self.refresh_feed_record(feed).await {
-                Ok(n) => {
+            let sem = semaphore.clone();
+            let service = self.clone();
+            join_set.spawn(async move {
+                let Ok(_permit) = sem.acquire_owned().await else {
+                    return Err(DomainError::Internal("refresh semaphore closed".into()));
+                };
+                service.refresh_feed_record(feed).await
+            });
+        }
+
+        while let Some(joined) = join_set.join_next().await {
+            match joined {
+                Ok(Ok(n)) => {
                     summary.refreshed += 1;
                     summary.new_entries += n;
                 }
-                Err(err) => {
+                Ok(Err(err)) => {
                     warn!("feed refresh failed: {err}");
+                    summary.failed += 1;
+                }
+                Err(err) => {
+                    warn!("feed refresh task panicked: {err}");
                     summary.failed += 1;
                 }
             }

@@ -108,6 +108,7 @@ impl RssStore {
             .await
             .map_err(|e| db_err("insert enclosure", e))?;
         }
+        self.invalidate_user_counters(entry.user_id);
         Ok(())
     }
 
@@ -162,6 +163,7 @@ impl RssStore {
             .exec(&mut db)
             .await
             .map_err(|e| db_err("update entry", e))?;
+        self.invalidate_user_counters(entry.user_id);
         Ok(())
     }
 
@@ -191,6 +193,9 @@ impl RssStore {
                 updated += 1;
             }
         }
+        if updated > 0 {
+            self.invalidate_user_counters(user_id);
+        }
         Ok(updated)
     }
 
@@ -203,28 +208,33 @@ impl RssStore {
         now: Timestamp,
     ) -> DomainResult<usize> {
         let mut db = self.db.clone();
-        let allowed_feed_ids: Option<Vec<i64>> = if let Some(fid) = feed_id {
-            Some(vec![fid])
+        // Narrow database scan to target feed(s) when feed_id or category_id is specified.
+        let rows: Vec<EntryModel> = if let Some(fid) = feed_id {
+            EntryModel::filter_by_feed_id(fid)
+                .exec(&mut db)
+                .await
+                .map_err(|e| db_err("list feed entries for mark read", e))?
         } else if let Some(cid) = category_id {
             let feeds = self.list_feeds_by_category(user_id, cid).await?;
-            Some(feeds.into_iter().map(|f| f.id).collect())
+            let mut acc = Vec::new();
+            for f in feeds {
+                let batch = EntryModel::filter_by_feed_id(f.id)
+                    .exec(&mut db)
+                    .await
+                    .map_err(|e| db_err("list category feed entries for mark read", e))?;
+                acc.extend(batch);
+            }
+            acc
         } else {
-            None
+            EntryModel::filter_by_user_id(user_id)
+                .exec(&mut db)
+                .await
+                .map_err(|e| db_err("list entries for mark read", e))?
         };
-
-        let rows = EntryModel::filter_by_user_id(user_id)
-            .exec(&mut db)
-            .await
-            .map_err(|e| db_err("list entries for mark read", e))?;
 
         let mut updated = 0usize;
         for mut m in rows {
-            if m.status != EntryStatus::Unread.as_str() {
-                continue;
-            }
-            if let Some(ref fids) = allowed_feed_ids
-                && !fids.contains(&m.feed_id)
-            {
+            if m.user_id != user_id || m.status != EntryStatus::Unread.as_str() {
                 continue;
             }
             if let Some(cutoff) = before
@@ -239,6 +249,9 @@ impl RssStore {
                 .await
                 .map_err(|e| db_err("mark entry read", e))?;
             updated += 1;
+        }
+        if updated > 0 {
+            self.invalidate_user_counters(user_id);
         }
         Ok(updated)
     }
@@ -261,10 +274,18 @@ impl RssStore {
                 updated += 1;
             }
         }
+        if updated > 0 {
+            self.invalidate_user_counters(user_id);
+        }
         Ok(updated)
     }
 
     pub async fn feed_counters(&self, user_id: i64) -> DomainResult<FeedCounters> {
+        if let Ok(guard) = self.counters_cache.read()
+            && let Some(cached) = guard.get(&user_id)
+        {
+            return Ok(cached.clone());
+        }
         let mut db = self.db.clone();
         let rows = EntryModel::filter_by_user_id(user_id)
             .exec(&mut db)
@@ -277,6 +298,9 @@ impl RssStore {
                 "read" => *counters.reads.entry(m.feed_id).or_insert(0) += 1,
                 _ => {}
             }
+        }
+        if let Ok(mut guard) = self.counters_cache.write() {
+            guard.insert(user_id, counters.clone());
         }
         Ok(counters)
     }
@@ -372,6 +396,19 @@ impl RssStore {
                 .exec(&mut db)
                 .await
                 .map_err(|e| db_err("query entries by feed", e))?
+        } else if let Some(cid) = query.category_id {
+            let mut acc = Vec::new();
+            for (&fid, summary) in &feed_map {
+                if summary.category_id != cid {
+                    continue;
+                }
+                let batch = EntryModel::filter_by_feed_id(fid)
+                    .exec(&mut db)
+                    .await
+                    .map_err(|e| db_err("query entries by category feed", e))?;
+                acc.extend(batch);
+            }
+            acc
         } else {
             EntryModel::filter_by_user_id(user_id)
                 .exec(&mut db)

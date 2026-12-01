@@ -274,6 +274,7 @@ impl RssStore {
             .exec(&mut db)
             .await
             .map_err(|e| db_err("delete feed", e))?;
+        self.invalidate_user_counters(user_id);
         Ok(true)
     }
 }
