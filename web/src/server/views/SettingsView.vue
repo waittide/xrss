@@ -443,10 +443,21 @@ async function copyText(text: string): Promise<void> {
                 class="rounded-corner-xl border border-outline-variant/40 bg-surface-container-low"
               >
                 <div class="text-label-medium text-primary mb-2">实时预览</div>
-                <div :style="previewStyle" class="flex flex-col gap-2 text-on-surface">
+                <div :style="previewStyle" class="flex flex-col gap-3 text-on-surface">
                   <h3 class="text-[1.25em] font-semibold leading-snug">阅读排版预览</h3>
                   <!-- eslint-disable-next-line vue/no-v-html -->
                   <div class="text-on-surface/90" v-html="previewBodyHtml" />
+                  <div
+                    class="w-full h-24 overflow-hidden bg-gradient-to-br from-primary-container via-secondary-container to-tertiary-container/80 flex items-end justify-between px-4 py-3 border border-outline-variant/25 transition-[border-radius] duration-150"
+                    :style="{ borderRadius: `${client.readerPrefs.imageBorderRadius}px` }"
+                  >
+                    <span class="text-label-medium text-on-primary-container/90 font-medium">
+                      正文图片圆角预览
+                    </span>
+                    <span class="text-label-small text-on-primary-container/75">
+                      {{ client.readerPrefs.imageBorderRadius }}px
+                    </span>
+                  </div>
                 </div>
               </MdCard>
 
@@ -487,6 +498,16 @@ async function copyText(text: string): Promise<void> {
                   :max="2.2"
                   :step="0.1"
                   @update:model-value="(v) => (client.readerPrefs.lineHeight = v)"
+                />
+
+                <MdSlider
+                  :model-value="client.readerPrefs.imageBorderRadius"
+                  label="图片圆角"
+                  :value-label="`${client.readerPrefs.imageBorderRadius}px`"
+                  :min="0"
+                  :max="32"
+                  :step="2"
+                  @update:model-value="(v) => (client.readerPrefs.imageBorderRadius = v)"
                 />
 
                 <div class="flex flex-col gap-3 pt-2 border-t border-outline-variant/30">

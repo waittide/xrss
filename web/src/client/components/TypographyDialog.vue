@@ -119,6 +119,20 @@ async function onFontFileSelected(ev: Event): Promise<void> {
         />
       </div>
 
+      <div class="flex flex-col gap-1.5">
+        <div class="flex justify-between text-label-large">
+          <span class="text-on-surface-variant">图片圆角</span>
+          <span class="text-primary font-medium">{{ client.readerPrefs.imageBorderRadius }}px</span>
+        </div>
+        <MdSlider
+          v-model="client.readerPrefs.imageBorderRadius"
+          :min="0"
+          :max="32"
+          :step="2"
+          aria-label="图片圆角"
+        />
+      </div>
+
       <div class="flex flex-col gap-2 pt-2 border-t border-outline-variant/40">
         <MdSwitch
           v-model="client.readerPrefs.bionicReading"

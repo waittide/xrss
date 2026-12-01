@@ -123,6 +123,7 @@ export interface ReaderPrefs {
   fontSize: number
   lineHeight: number
   maxWidth: ReaderWidth
+  imageBorderRadius: number
   bionicReading: boolean
   showThumbnails: boolean
   markReadOnOpen: boolean
@@ -133,6 +134,7 @@ const DEFAULT_READER_PREFS: ReaderPrefs = {
   fontSize: 17,
   lineHeight: 1.8,
   maxWidth: 'normal',
+  imageBorderRadius: 12,
   bionicReading: false,
   showThumbnails: true,
   markReadOnOpen: true,
@@ -178,7 +180,12 @@ function saveCategoryOrders(orders: Record<string, string[]>): void {
 function loadReaderPrefs(): ReaderPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') as Partial<ReaderPrefs>
-    return { ...DEFAULT_READER_PREFS, ...raw }
+    const merged = { ...DEFAULT_READER_PREFS, ...raw }
+    const radius = Number(merged.imageBorderRadius)
+    merged.imageBorderRadius = Number.isFinite(radius)
+      ? Math.max(0, Math.min(32, Math.round(radius)))
+      : DEFAULT_READER_PREFS.imageBorderRadius
+    return merged
   } catch {
     return { ...DEFAULT_READER_PREFS }
   }
