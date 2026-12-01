@@ -2,28 +2,17 @@
 import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { useThemeStore } from '@/stores/theme'
+import { useClientStore } from '@/client/stores/client'
 import { MdConfirmHost, MdSnackbarHost } from '@/components/ui'
+import { useThemeStore } from '@/stores/theme'
 
 const { t, locale } = useI18n()
 const route = useRoute()
 const theme = useThemeStore()
-
-const ROUTE_TITLE_KEYS: Record<string, string> = {
-  unread: 'nav.unread',
-  starred: 'nav.starred',
-  history: 'nav.history',
-  feeds: 'nav.feeds',
-  categories: 'nav.categories',
-  plugins: 'nav.plugins',
-  opml: 'nav.opml',
-  settings: 'nav.settings',
-  login: 'nav.login',
-  setup: 'nav.setup',
-}
+const client = useClientStore()
 
 watch(
-  [() => route.name, () => theme.showTitleSuffix, locale],
+  [() => route.name, () => client.filter, () => theme.showTitleSuffix, locale],
   () => {
     if (typeof document === 'undefined') return
     const appName = t('app.name')
@@ -31,7 +20,21 @@ watch(
       document.title = appName
       return
     }
-    const key = typeof route.name === 'string' ? ROUTE_TITLE_KEYS[route.name] : undefined
+    let key: string | undefined
+    if (route.name === 'home') {
+      key =
+        client.filter === 'unread'
+          ? 'nav.unread'
+          : client.filter === 'starred'
+            ? 'nav.starred'
+            : 'nav.all'
+    } else if (route.name === 'settings') {
+      key = 'nav.settings'
+    } else if (route.name === 'login') {
+      key = 'nav.login'
+    } else if (route.name === 'setup') {
+      key = 'nav.setup'
+    }
     document.title = key ? `${appName} - ${t(key)}` : appName
   },
   { immediate: true },

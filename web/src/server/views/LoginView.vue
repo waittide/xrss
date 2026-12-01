@@ -22,7 +22,7 @@ async function onSubmit(): Promise<void> {
   submitting.value = true
   try {
     await auth.login(username.value, password.value)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/unread'
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     await router.replace(redirect)
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err)

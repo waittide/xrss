@@ -46,6 +46,13 @@ import type {
   UserPluginDto,
 } from '@/types/api'
 
+const props = withDefaults(
+  defineProps<{
+    embedded?: boolean
+  }>(),
+  { embedded: false },
+)
+
 const { t } = useI18n()
 const rss = useRssStore()
 const confirm = useConfirmStore()
@@ -434,13 +441,20 @@ function switchTab(next: 'installed' | 'market'): void {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-    <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
+  <div :class="props.embedded ? '' : 'flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8'">
+    <div :class="props.embedded ? 'flex flex-col gap-4' : 'w-full max-w-5xl mx-auto flex flex-col gap-5'">
       <!-- Header -->
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
-          <h1 class="hidden sm:block text-headline-medium font-medium text-on-surface">{{ t('plugins.title') }}</h1>
-          <p class="text-body-medium text-on-surface-variant sm:mt-1">{{ t('plugins.subtitle') }}</p>
+          <h1
+            v-if="!props.embedded"
+            class="hidden sm:block text-headline-medium font-medium text-on-surface"
+          >
+            {{ t('plugins.title') }}
+          </h1>
+          <p class="text-body-medium text-on-surface-variant" :class="props.embedded ? '' : 'sm:mt-1'">
+            {{ t('plugins.subtitle') }}
+          </p>
         </div>
         <MdButton @click="openNewPlugin">
           <LuUpload class="size-4" />

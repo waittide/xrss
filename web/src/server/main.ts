@@ -3,7 +3,10 @@ import { createPinia } from 'pinia'
 import { i18n } from '@/i18n'
 import '@/styles/main.css'
 import App from './App.vue'
+import { installServerClientApi } from './clientApiAdapter'
 import { router } from './router'
+
+installServerClientApi()
 
 const app = createApp(App)
 app.use(createPinia())

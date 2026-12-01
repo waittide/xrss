@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import ServerLayout from './layouts/ServerLayout.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -19,57 +18,25 @@ export const router = createRouter({
     },
     {
       path: '/',
-      component: ServerLayout,
-      redirect: '/unread',
-      children: [
-        {
-          path: 'unread',
-          name: 'unread',
-          component: () => import('./views/ReaderView.vue'),
-          props: { mode: 'unread' },
-        },
-        {
-          path: 'starred',
-          name: 'starred',
-          component: () => import('./views/ReaderView.vue'),
-          props: { mode: 'starred' },
-        },
-        {
-          path: 'history',
-          name: 'history',
-          component: () => import('./views/ReaderView.vue'),
-          props: { mode: 'history' },
-        },
-        {
-          path: 'feeds',
-          name: 'feeds',
-          component: () => import('./views/FeedsView.vue'),
-        },
-        {
-          path: 'categories',
-          name: 'categories',
-          component: () => import('./views/CategoriesView.vue'),
-        },
-        {
-          path: 'plugins',
-          name: 'plugins',
-          component: () => import('./views/PluginsView.vue'),
-        },
-        {
-          path: 'opml',
-          name: 'opml',
-          component: () => import('./views/OpmlView.vue'),
-        },
-        {
-          path: 'settings',
-          name: 'settings',
-          component: () => import('./views/SettingsView.vue'),
-        },
-      ],
+      name: 'home',
+      component: () => import('./views/WorkspaceView.vue'),
     },
     {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('./views/SettingsView.vue'),
+    },
+    // Legacy path redirects for existing bookmarks
+    { path: '/unread', redirect: '/' },
+    { path: '/starred', redirect: { path: '/', query: { filter: 'starred' } } },
+    { path: '/history', redirect: { path: '/', query: { filter: 'all' } } },
+    { path: '/feeds', redirect: '/' },
+    { path: '/categories', redirect: '/' },
+    { path: '/plugins', redirect: { path: '/settings', query: { section: 'plugins' } } },
+    { path: '/opml', redirect: { path: '/settings', query: { section: 'opml' } } },
+    {
       path: '/:pathMatch(.*)*',
-      redirect: '/unread',
+      redirect: '/',
     },
   ],
 })
@@ -88,10 +55,10 @@ router.beforeEach(async (to) => {
     return to.name === 'setup' ? true : { name: 'setup' }
   }
   if (to.name === 'setup') {
-    return auth.isAuthenticated ? { name: 'unread' } : { name: 'login' }
+    return auth.isAuthenticated ? { name: 'home' } : { name: 'login' }
   }
   if (to.meta.public) {
-    return auth.isAuthenticated ? { name: 'unread' } : true
+    return auth.isAuthenticated ? { name: 'home' } : true
   }
   if (!auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }

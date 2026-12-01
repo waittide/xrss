@@ -147,6 +147,9 @@ const messages = {
     settings: {
       title: '设置',
       tabAppearance: '外观',
+      tabReading: '阅读',
+      tabPlugins: '插件',
+      tabOpml: 'OPML',
       tabApiKeys: 'API 密钥',
       tabProtocols: '协议',
       tabUsers: '用户',
@@ -371,6 +374,9 @@ const messages = {
     settings: {
       title: 'Settings',
       tabAppearance: 'Appearance',
+      tabReading: 'Reading',
+      tabPlugins: 'Plugins',
+      tabOpml: 'OPML',
       tabApiKeys: 'API Keys',
       tabProtocols: 'Protocols',
       tabUsers: 'Users',

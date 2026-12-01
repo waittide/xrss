@@ -33,7 +33,7 @@ async function onSubmit(): Promise<void> {
   submitting.value = true
   try {
     await auth.setup(username.value, password.value, displayName.value)
-    await router.replace({ name: 'unread' })
+    await router.replace({ name: 'home' })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     errorMsg.value = msg

@@ -6,6 +6,13 @@ import { MdButton, MdCard, MdTextField } from '@/components/ui'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
 
+const props = withDefaults(
+  defineProps<{
+    embedded?: boolean
+  }>(),
+  { embedded: false },
+)
+
 const { t } = useI18n()
 const rss = useRssStore()
 const snackbar = useSnackbarStore()
@@ -55,9 +62,9 @@ async function handleImport(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-    <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
-      <div>
+  <div :class="props.embedded ? '' : 'flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8'">
+    <div :class="props.embedded ? 'flex flex-col gap-4' : 'w-full max-w-5xl mx-auto flex flex-col gap-5'">
+      <div v-if="!props.embedded">
         <h1 class="hidden sm:block text-headline-medium font-medium text-on-surface">{{ t('opml.title') }}</h1>
         <p class="text-body-medium text-on-surface-variant sm:mt-1">{{ t('opml.subtitle') }}</p>
       </div>

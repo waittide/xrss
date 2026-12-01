@@ -350,3 +350,9 @@ export const clientApi = {
       { method: 'POST', rawBody: xml },
     ),
 }
+
+export type ClientApi = typeof clientApi
+
+export function configureClientApi(overrides: Partial<ClientApi>): void {
+  Object.assign(clientApi, overrides)
+}
