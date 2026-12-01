@@ -466,6 +466,12 @@ jobs:
           path: ~/.local/share/xrss-tauri-cli
           key: cargo-tauri-${{ env.TAURI_CLI_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
+      - name: Cache Tauri Windows bundler tools (WiX & NSIS)
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-win-bundler-v1
+
       - name: Install prebuilt cargo-tauri (Windows)
         shell: pwsh
         run: |
@@ -517,12 +523,20 @@ jobs:
           fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
           '
 
-      - name: Build Tauri app (Windows)
+      - name: Build Tauri app (Windows, with retry)
         working-directory: apps/xrss-app
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          cargo tauri build --target x86_64-pc-windows-msvc --bundles msi,nsis
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            Write-Host "=== Windows Tauri build attempt $attempt/3 ==="
+            cargo tauri build --target x86_64-pc-windows-msvc --bundles msi,nsis
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "Windows Tauri build failed on attempt $attempt; clearing bundler cache and retrying..."
+            Remove-Item -Path (Join-Path $env:LOCALAPPDATA "tauri") -Recurse -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 5
+          }
+          exit 1
 
       - name: Collect Tauri desktop bundles (Windows)
         shell: pwsh
