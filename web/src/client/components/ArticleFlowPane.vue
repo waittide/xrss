@@ -154,6 +154,15 @@ function formatTime(iso: string): string {
 
     <!-- Pull-to-Refresh Article Stream -->
     <div class="relative flex-1 min-h-0 overflow-hidden">
+      <!-- Subtle non-blocking background sync bar when showing cached entries -->
+      <div
+        v-if="client.loadingEntries && client.entries.length > 0 && !refreshing"
+        class="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-primary/15"
+        aria-hidden="true"
+      >
+        <div class="h-full w-1/3 bg-primary/80 animate-pulse" />
+      </div>
+
       <PullRefreshIndicator
         :pull-distance="ptr.pullDistance.value"
         :progress="ptr.progress.value"

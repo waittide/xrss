@@ -1,7 +1,13 @@
 import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 
-interface XrssHistoryState {
-  xrssDepth?: number
+function mergedHistoryState(depth: number): Record<string, unknown> {
+  const existing =
+    typeof window !== 'undefined' &&
+    window.history.state &&
+    typeof window.history.state === 'object'
+      ? (window.history.state as Record<string, unknown>)
+      : {}
+  return { ...existing, xrssDepth: depth }
 }
 
 function depthUrl(depth: number): string {
@@ -23,7 +29,7 @@ export function useNavigationStack(
   let pendingProgrammaticPops = 0
 
   function onPopState(ev: PopStateEvent): void {
-    const state = ev.state as XrssHistoryState | null
+    const state = ev.state as { xrssDepth?: number } | null
     const nextDepth =
       state && typeof state.xrssDepth === 'number' && state.xrssDepth >= 0
         ? state.xrssDepth
@@ -51,10 +57,10 @@ export function useNavigationStack(
   onMounted(() => {
     if (typeof window === 'undefined') return
     const initial = Math.max(0, targetDepth.value)
-    window.history.replaceState({ xrssDepth: 0 } satisfies XrssHistoryState, '', depthUrl(0))
+    window.history.replaceState(mergedHistoryState(0), '', depthUrl(0))
     currentDepth = 0
     for (let d = 1; d <= initial; d++) {
-      window.history.pushState({ xrssDepth: d } satisfies XrssHistoryState, '', depthUrl(d))
+      window.history.pushState(mergedHistoryState(d), '', depthUrl(d))
       currentDepth = d
     }
     window.addEventListener('popstate', onPopState)
@@ -73,7 +79,7 @@ export function useNavigationStack(
 
     if (desired > currentDepth) {
       for (let d = currentDepth + 1; d <= desired; d++) {
-        window.history.pushState({ xrssDepth: d } satisfies XrssHistoryState, '', depthUrl(d))
+        window.history.pushState(mergedHistoryState(d), '', depthUrl(d))
       }
       currentDepth = desired
     } else {

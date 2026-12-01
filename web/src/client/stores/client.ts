@@ -143,6 +143,103 @@ const DEFAULT_READER_PREFS: ReaderPrefs = {
 const PREFS_KEY = 'xrss.reader_prefs'
 const ACTIVE_ACC_KEY = 'xrss.active_account'
 const CATEGORY_ORDERS_KEY = 'xrss.category_orders'
+const SIDEBAR_CACHE_KEY = 'xrss.cache.sidebar.v1'
+const ENTRIES_CACHE_KEY = 'xrss.cache.entries.v1'
+const MAX_MEM_ENTRY_SCOPES = 48
+const MAX_DISK_ENTRY_SCOPES = 16
+const MAX_DISK_ENTRIES_PER_SCOPE = 50
+
+interface CachedEntryPage {
+  total: number
+  entries: ClientEntryDto[]
+  cachedAt: number
+}
+
+function emptySidebar(): ClientSidebarDto {
+  return { total_unread: 0, categories: [], feeds: [] }
+}
+
+function loadSidebarCacheMap(): Map<string, ClientSidebarDto> {
+  const map = new Map<string, ClientSidebarDto>()
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIDEBAR_CACHE_KEY) || '{}') as Record<
+      string,
+      ClientSidebarDto
+    >
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && Array.isArray(v.categories) && Array.isArray(v.feeds)) {
+        map.set(k, v)
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return map
+}
+
+function saveSidebarCacheMap(map: Map<string, ClientSidebarDto>): void {
+  try {
+    const obj: Record<string, ClientSidebarDto> = {}
+    const keys = Array.from(map.keys()).slice(-8)
+    for (const k of keys) {
+      const val = map.get(k)
+      if (val) obj[k] = val
+    }
+    localStorage.setItem(SIDEBAR_CACHE_KEY, JSON.stringify(obj))
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function loadEntriesCacheMap(): Map<string, CachedEntryPage> {
+  const map = new Map<string, CachedEntryPage>()
+  try {
+    const raw = JSON.parse(localStorage.getItem(ENTRIES_CACHE_KEY) || '{}') as Record<
+      string,
+      CachedEntryPage
+    >
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && Array.isArray(v.entries) && typeof v.total === 'number') {
+        map.set(k, v)
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return map
+}
+
+function saveEntriesCacheMap(map: Map<string, CachedEntryPage>): void {
+  try {
+    // Persist only non-search scopes, newest first, capping entries per scope to stay within quota.
+    const persistable = Array.from(map.entries())
+      .filter(([key]) => key.endsWith('|'))
+      .sort((a, b) => b[1].cachedAt - a[1].cachedAt)
+      .slice(0, MAX_DISK_ENTRY_SCOPES)
+
+    let limit = persistable.length
+    while (limit > 0) {
+      const obj: Record<string, CachedEntryPage> = {}
+      for (let i = 0; i < limit; i++) {
+        const [k, page] = persistable[i]!
+        obj[k] = {
+          total: page.total,
+          cachedAt: page.cachedAt,
+          entries: page.entries.slice(0, MAX_DISK_ENTRIES_PER_SCOPE),
+        }
+      }
+      try {
+        localStorage.setItem(ENTRIES_CACHE_KEY, JSON.stringify(obj))
+        return
+      } catch {
+        // Quota exceeded: trim oldest scopes and retry
+        limit = Math.floor(limit / 2)
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 type CategoryOrderSyncFn = (order: string[]) => Promise<void> | void
 let categoryOrderSyncFn: CategoryOrderSyncFn | null = null
@@ -203,7 +300,11 @@ export const useClientStore = defineStore('xrss-client', () => {
       }
     })(),
   )
-  const sidebar = ref<ClientSidebarDto>({ total_unread: 0, categories: [], feeds: [] })
+  const sidebarCache = loadSidebarCacheMap()
+  const entriesCache = loadEntriesCacheMap()
+
+  const initialSidebar = sidebarCache.get(activeAccountId.value) ?? emptySidebar()
+  const sidebar = ref<ClientSidebarDto>(initialSidebar)
   const entries = ref<ClientEntryDto[]>([])
   const totalEntries = ref(0)
   const selectedEntry = ref<ClientEntryDto | null>(null)
@@ -222,11 +323,68 @@ export const useClientStore = defineStore('xrss-client', () => {
   const categoryOrders = ref<Record<string, string[]>>(loadCategoryOrders())
   let nativePrefsEnabled = false
   let hydratingPrefs = false
+  let sidebarRequestSeq = 0
   let entriesRequestSeq = 0
   let lastEntriesScopeKey = ''
 
   function currentEntriesScopeKey(): string {
     return `${activeAccountId.value}|${filter.value}|${selectedCategoryId.value ?? ''}|${selectedFeedId.value ?? ''}|${search.value.trim()}`
+  }
+
+  function writeEntriesCache(scopeKey: string, total: number, list: ClientEntryDto[]): void {
+    // Refresh insertion order for LRU eviction
+    entriesCache.delete(scopeKey)
+    entriesCache.set(scopeKey, {
+      total,
+      entries: list,
+      cachedAt: Date.now(),
+    })
+    while (entriesCache.size > MAX_MEM_ENTRY_SCOPES) {
+      const oldestKey = entriesCache.keys().next().value
+      if (!oldestKey) break
+      entriesCache.delete(oldestKey)
+    }
+    saveEntriesCacheMap(entriesCache)
+  }
+
+  function patchCachedEntry(
+    accountId: string,
+    entryId: string,
+    updater: (e: ClientEntryDto) => ClientEntryDto,
+  ): void {
+    const prefix = `${accountId}|`
+    let touched = false
+    for (const [key, page] of entriesCache.entries()) {
+      if (!key.startsWith(prefix)) continue
+      const idx = page.entries.findIndex((e) => e.id === entryId)
+      if (idx === -1) continue
+      const nextEntries = page.entries.slice()
+      nextEntries[idx] = updater(nextEntries[idx]!)
+      page.entries = nextEntries
+      touched = true
+    }
+    if (touched) {
+      saveEntriesCacheMap(entriesCache)
+    }
+  }
+
+  function applyOptimisticUnreadDelta(feedId: string, categoryId: string, delta: number): void {
+    if (delta === 0) return
+    const cur = sidebar.value
+    const nextFeeds = cur.feeds.map((f) =>
+      f.id === feedId ? { ...f, unread_count: Math.max(0, f.unread_count + delta) } : f,
+    )
+    const nextCats = cur.categories.map((c) =>
+      c.id === categoryId ? { ...c, unread_count: Math.max(0, c.unread_count + delta) } : c,
+    )
+    const nextSidebar: ClientSidebarDto = {
+      total_unread: Math.max(0, cur.total_unread + delta),
+      categories: nextCats,
+      feeds: nextFeeds,
+    }
+    sidebar.value = nextSidebar
+    sidebarCache.set(activeAccountId.value, nextSidebar)
+    saveSidebarCacheMap(sidebarCache)
   }
 
   watch(
@@ -378,6 +536,10 @@ export const useClientStore = defineStore('xrss-client', () => {
     if (!accounts.value.some((a) => a.id === activeAccountId.value)) {
       activeAccountId.value = accounts.value[0]?.id ?? 'local'
     }
+    const cachedSidebar = sidebarCache.get(activeAccountId.value)
+    if (cachedSidebar && sidebar.value.feeds.length === 0 && sidebar.value.categories.length === 0) {
+      sidebar.value = cachedSidebar
+    }
     await Promise.all([loadSidebar(), loadEntries()])
   }
 
@@ -394,32 +556,63 @@ export const useClientStore = defineStore('xrss-client', () => {
     selectedCategoryId.value = null
     selectedFeedId.value = null
     selectedEntry.value = null
-    entries.value = []
-    totalEntries.value = 0
-    lastEntriesScopeKey = ''
+    sidebar.value = sidebarCache.get(id) ?? emptySidebar()
+    const nextScopeKey = currentEntriesScopeKey()
+    const cachedPage = entriesCache.get(nextScopeKey)
+    if (cachedPage) {
+      entries.value = cachedPage.entries
+      totalEntries.value = cachedPage.total
+      lastEntriesScopeKey = nextScopeKey
+    } else {
+      entries.value = []
+      totalEntries.value = 0
+      lastEntriesScopeKey = ''
+    }
     await Promise.all([loadSidebar(), loadEntries()])
   }
 
   async function loadSidebar(): Promise<void> {
+    const reqId = ++sidebarRequestSeq
+    const accountId = activeAccountId.value
+    if (sidebar.value.feeds.length === 0 && sidebar.value.categories.length === 0) {
+      const cached = sidebarCache.get(accountId)
+      if (cached) {
+        sidebar.value = cached
+      }
+    }
     loadingSidebar.value = true
     try {
-      sidebar.value = await clientApi.getSidebar(activeAccountId.value)
+      const fresh = await clientApi.getSidebar(accountId)
+      if (reqId !== sidebarRequestSeq || accountId !== activeAccountId.value) return
+      sidebar.value = fresh
+      sidebarCache.set(accountId, fresh)
+      saveSidebarCacheMap(sidebarCache)
     } finally {
-      loadingSidebar.value = false
+      if (reqId === sidebarRequestSeq) {
+        loadingSidebar.value = false
+      }
     }
   }
 
   async function loadEntries(offset = 0, append = false): Promise<void> {
     const reqId = ++entriesRequestSeq
+    const accountId = activeAccountId.value
     const scopeKey = currentEntriesScopeKey()
-    if (!append && scopeKey !== lastEntriesScopeKey) {
-      entries.value = []
-      totalEntries.value = 0
-      lastEntriesScopeKey = scopeKey
+    if (!append) {
+      const cached = entriesCache.get(scopeKey)
+      if (cached) {
+        entries.value = cached.entries
+        totalEntries.value = cached.total
+        lastEntriesScopeKey = scopeKey
+      } else if (scopeKey !== lastEntriesScopeKey) {
+        entries.value = []
+        totalEntries.value = 0
+        lastEntriesScopeKey = scopeKey
+      }
     }
     loadingEntries.value = true
     try {
-      const page = await clientApi.listEntries(activeAccountId.value, {
+      const page = await clientApi.listEntries(accountId, {
         status:
           filter.value === 'unread'
             ? 'unread'
@@ -441,6 +634,7 @@ export const useClientStore = defineStore('xrss-client', () => {
         entries.value = page.entries
       }
       lastEntriesScopeKey = scopeKey
+      writeEntriesCache(scopeKey, page.total, entries.value)
     } finally {
       if (reqId === entriesRequestSeq) {
         loadingEntries.value = false
@@ -456,32 +650,70 @@ export const useClientStore = defineStore('xrss-client', () => {
   }
 
   async function setStatus(entry: ClientEntryDto, status: 'read' | 'unread'): Promise<void> {
-    await clientApi.setEntryStatus(activeAccountId.value, entry.id, status)
+    const prevStatus = entry.status
+    if (prevStatus === status) return
+    const accountId = activeAccountId.value
+    const delta = status === 'read' ? -1 : 1
+
     entry.status = status
     if (selectedEntry.value?.id === entry.id) {
       selectedEntry.value = { ...entry, status }
     }
-    void loadSidebar()
+    patchCachedEntry(accountId, entry.id, (item) => ({ ...item, status }))
+    applyOptimisticUnreadDelta(entry.feed_id, entry.category_id, delta)
+
+    try {
+      await clientApi.setEntryStatus(accountId, entry.id, status)
+      void loadSidebar()
+    } catch (err) {
+      entry.status = prevStatus
+      if (selectedEntry.value?.id === entry.id) {
+        selectedEntry.value = { ...entry, status: prevStatus }
+      }
+      patchCachedEntry(accountId, entry.id, (item) => ({ ...item, status: prevStatus }))
+      applyOptimisticUnreadDelta(entry.feed_id, entry.category_id, -delta)
+      throw err
+    }
   }
 
   async function toggleStar(entry: ClientEntryDto): Promise<void> {
-    const next = !entry.starred
-    await clientApi.setEntryStar(activeAccountId.value, entry.id, next)
+    const prev = entry.starred
+    const next = !prev
+    const accountId = activeAccountId.value
+
     entry.starred = next
     if (selectedEntry.value?.id === entry.id) {
       selectedEntry.value = { ...entry, starred: next }
+    }
+    patchCachedEntry(accountId, entry.id, (item) => ({ ...item, starred: next }))
+
+    try {
+      await clientApi.setEntryStar(accountId, entry.id, next)
+    } catch (err) {
+      entry.starred = prev
+      if (selectedEntry.value?.id === entry.id) {
+        selectedEntry.value = { ...entry, starred: prev }
+      }
+      patchCachedEntry(accountId, entry.id, (item) => ({ ...item, starred: prev }))
+      throw err
     }
   }
 
   async function fetchFullContent(entry: ClientEntryDto): Promise<void> {
     fetchingContent.value = true
+    const accountId = activeAccountId.value
     try {
-      const res = await clientApi.fetchFullContent(activeAccountId.value, entry.id, entry.url)
+      const res = await clientApi.fetchFullContent(accountId, entry.id, entry.url)
       entry.content = res.content
       entry.reading_time = res.reading_time
       if (selectedEntry.value?.id === entry.id) {
         selectedEntry.value = { ...entry, content: res.content, reading_time: res.reading_time }
       }
+      patchCachedEntry(accountId, entry.id, (item) => ({
+        ...item,
+        content: res.content,
+        reading_time: res.reading_time,
+      }))
     } finally {
       fetchingContent.value = false
     }
