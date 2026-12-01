@@ -282,7 +282,7 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
           <span>{{ uploadingFont ? t('common.loading') : t('settings.uploadFont') }}</span>
           <input
             type="file"
-            accept=".ttf,.otf,.woff,.woff2"
+            accept="*/*"
             class="hidden"
             @change="onFontFileSelected"
           />

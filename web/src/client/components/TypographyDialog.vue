@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { LuUpload } from 'vue-icons-plus/lu'
 import { MdButton, MdDialog, MdSelect, MdSlider, MdSwitch } from '@/components/ui'
+import { useSnackbarStore } from '@/stores/snackbar'
 import {
   buildReaderFontOptions,
   useClientStore,
@@ -17,6 +19,8 @@ const emit = defineEmits<{
 }>()
 
 const client = useClientStore()
+const snackbar = useSnackbarStore()
+const uploadingFont = ref(false)
 
 const fontOptions = computed(() =>
   buildReaderFontOptions(client.systemFonts, client.readerPrefs.fontFamily),
@@ -27,20 +31,55 @@ const widthOptions = [
   { value: 'normal', label: '标准' },
   { value: 'wide', label: '宽栏' },
 ]
+
+async function onFontFileSelected(ev: Event): Promise<void> {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  uploadingFont.value = true
+  try {
+    const added = await client.uploadCustomFont(file)
+    client.readerPrefs.fontFamily = `font:${added.id}`
+    snackbar.show(`已导入并设为正文字体：${added.name}`)
+  } catch (err) {
+    snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    uploadingFont.value = false
+  }
+}
 </script>
 
 <template>
   <MdDialog :open="open" title="阅读排版与交互" @close="emit('close')">
     <div class="flex flex-col gap-5">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        <MdSelect
-          :model-value="client.readerPrefs.fontFamily"
-          label="正文字体"
-          searchable
-          search-placeholder="搜索系统字体..."
-          :options="fontOptions"
-          @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
-        />
+        <div class="flex items-end gap-2">
+          <MdSelect
+            class="flex-1 min-w-0"
+            :model-value="client.readerPrefs.fontFamily"
+            label="正文字体"
+            searchable
+            search-placeholder="搜索系统或已导入字体..."
+            :options="fontOptions"
+            @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
+          />
+          <label
+            title="导入字体文件（TTF / OTF / WOFF / WOFF2）"
+            class="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-corner-md bg-secondary-container text-on-secondary-container text-label-medium font-medium cursor-pointer shrink-0 hover:brightness-95 transition"
+            :class="uploadingFont ? 'opacity-60 pointer-events-none' : ''"
+          >
+            <LuUpload class="size-4" />
+            <span>导入</span>
+            <input
+              type="file"
+              accept="*/*"
+              class="hidden"
+              :disabled="uploadingFont"
+              @change="onFontFileSelected"
+            />
+          </label>
+        </div>
 
         <MdSelect
           :model-value="client.readerPrefs.maxWidth"

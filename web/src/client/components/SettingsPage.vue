@@ -207,10 +207,11 @@ function onLocaleChange(val: string): void {
 
 function onSelectAppIcon(id: string): void {
   theme.setAppIcon(id)
-  snackbar.show('图标已保存，返回桌面后生效')
+  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
+  snackbar.show(isAndroid ? '图标已保存，返回桌面后生效' : '应用图标已更新')
 }
 
-async function onFontFileSelected(ev: Event): Promise<void> {
+async function onFontFileSelected(ev: Event, target: 'ui' | 'reading' = 'ui'): Promise<void> {
   const input = ev.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
@@ -218,8 +219,14 @@ async function onFontFileSelected(ev: Event): Promise<void> {
   uploadingFont.value = true
   try {
     const added = await client.uploadCustomFont(file)
-    theme.setUiFont(`font:${added.id}`)
-    snackbar.show(t('settings.fontUploaded'))
+    const token = `font:${added.id}`
+    if (target === 'reading') {
+      client.readerPrefs.fontFamily = token
+      snackbar.show(`已导入并设为正文字体：${added.name}`)
+    } else {
+      theme.setUiFont(token)
+      snackbar.show(`已导入并设为界面字体：${added.name}`)
+    }
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   } finally {
@@ -473,10 +480,10 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                   <span>{{ uploadingFont ? t('common.loading') : t('settings.uploadFont') }}</span>
                   <input
                     type="file"
-                    accept=".ttf,.otf,.woff,.woff2,*/*"
+                    accept="*/*"
                     class="hidden"
                     :disabled="uploadingFont"
-                    @change="onFontFileSelected"
+                    @change="(e) => onFontFileSelected(e, 'ui')"
                   />
                 </label>
               </div>
@@ -485,22 +492,51 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                 <div
                   v-for="f in uploadedFonts"
                   :key="f.id"
-                  class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-corner-md bg-surface-container-low border border-outline-variant/35"
+                  class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container-low border border-outline-variant/35"
                 >
                   <div class="min-w-0 flex-1">
-                    <div class="text-body-medium font-medium text-on-surface truncate">
+                    <div
+                      class="text-body-medium font-medium text-on-surface truncate"
+                      :style="{ fontFamily: resolveReaderFontFamily(`font:${f.id}`, false) }"
+                    >
                       {{ f.name }}
                     </div>
                     <div class="text-label-small text-on-surface-variant truncate">
                       {{ f.format.toUpperCase() }} · {{ Math.max(1, Math.round(f.size_bytes / 1024)) }} KB
                     </div>
                   </div>
-                  <MdIconButton
-                    :title="t('common.delete')"
-                    @click="handleDeleteFont(f.id, f.name)"
-                  >
-                    <LuTrash2 class="size-4 text-error" />
-                  </MdIconButton>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      class="h-7 px-2.5 rounded-corner-full text-label-small font-medium transition-colors cursor-pointer"
+                      :class="
+                        theme.uiFont === `font:${f.id}`
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container-high text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container'
+                      "
+                      @click="theme.setUiFont(`font:${f.id}`)"
+                    >
+                      界面
+                    </button>
+                    <button
+                      type="button"
+                      class="h-7 px-2.5 rounded-corner-full text-label-small font-medium transition-colors cursor-pointer"
+                      :class="
+                        client.readerPrefs.fontFamily === `font:${f.id}`
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container-high text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container'
+                      "
+                      @click="client.readerPrefs.fontFamily = `font:${f.id}`"
+                    >
+                      正文
+                    </button>
+                    <MdIconButton
+                      :title="t('common.delete')"
+                      @click="handleDeleteFont(f.id, f.name)"
+                    >
+                      <LuTrash2 class="size-4 text-error" />
+                    </MdIconButton>
+                  </div>
                 </div>
               </div>
             </MdCard>
@@ -584,14 +620,32 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
             <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-5">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <MdSelect
-                  :model-value="client.readerPrefs.fontFamily"
-                  label="正文字体"
-                  searchable
-                  search-placeholder="搜索系统字体..."
-                  :options="fontOptions"
-                  @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
-                />
+                <div class="flex items-end gap-2">
+                  <MdSelect
+                    class="flex-1 min-w-0"
+                    :model-value="client.readerPrefs.fontFamily"
+                    label="正文字体"
+                    searchable
+                    search-placeholder="搜索系统或已导入字体..."
+                    :options="fontOptions"
+                    @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
+                  />
+                  <label
+                    title="导入字体文件（TTF / OTF / WOFF / WOFF2）"
+                    class="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-corner-md bg-secondary-container text-on-secondary-container text-label-medium font-medium cursor-pointer shrink-0 hover:brightness-95 transition"
+                    :class="uploadingFont ? 'opacity-60 pointer-events-none' : ''"
+                  >
+                    <LuUpload class="size-4" />
+                    <span>导入</span>
+                    <input
+                      type="file"
+                      accept="*/*"
+                      class="hidden"
+                      :disabled="uploadingFont"
+                      @change="(e) => onFontFileSelected(e, 'reading')"
+                    />
+                  </label>
+                </div>
                 <MdSelect
                   :model-value="client.readerPrefs.maxWidth"
                   label="正文宽度"
