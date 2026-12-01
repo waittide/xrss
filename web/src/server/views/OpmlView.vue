@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuDownload, LuUpload } from 'vue-icons-plus/lu'
 import { MdButton, MdCard, MdTextField } from '@/components/ui'
+import { useClientStore } from '@/client/stores/client'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
 
@@ -14,6 +15,7 @@ const props = withDefaults(
 )
 
 const { t } = useI18n()
+const client = useClientStore()
 const rss = useRssStore()
 const snackbar = useSnackbarStore()
 
@@ -51,6 +53,7 @@ async function handleImport(): Promise<void> {
   importing.value = true
   try {
     const count = await rss.importOpml(xmlText.value)
+    void client.invalidateAccountCache()
     snackbar.show(t('opml.importSuccess', { count }))
     xmlText.value = ''
   } catch (err) {

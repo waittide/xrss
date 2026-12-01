@@ -740,6 +740,20 @@ export const useClientStore = defineStore('xrss-client', () => {
     }
   }
 
+  async function invalidateAccountCache(): Promise<void> {
+    const accountId = activeAccountId.value
+    const prefix = `${accountId}|`
+    for (const key of Array.from(entriesCache.keys())) {
+      if (key.startsWith(prefix)) {
+        entriesCache.delete(key)
+      }
+    }
+    saveEntriesCacheMap(entriesCache)
+    sidebarCache.delete(accountId)
+    saveSidebarCacheMap(sidebarCache)
+    await loadSidebar()
+  }
+
   async function reloadAccounts(): Promise<void> {
     accounts.value = await clientApi.listAccounts()
   }
@@ -795,6 +809,7 @@ export const useClientStore = defineStore('xrss-client', () => {
     fetchFullContent,
     markCurrentScopeRead,
     refreshCurrentAccount,
+    invalidateAccountCache,
     reloadAccounts,
     isAccountNameTaken,
     renameAccount,

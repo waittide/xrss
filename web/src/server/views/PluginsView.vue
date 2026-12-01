@@ -34,6 +34,7 @@ import {
   MdSwitch,
   MdTextField,
 } from '@/components/ui'
+import { useClientStore } from '@/client/stores/client'
 import { useConfirmStore } from '@/stores/confirm'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -54,6 +55,7 @@ const props = withDefaults(
 )
 
 const { t } = useI18n()
+const client = useClientStore()
 const rss = useRssStore()
 const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
@@ -394,6 +396,7 @@ async function handleSubscribeRoute(): Promise<void> {
       feed_url: buildNativeFeedUrl(),
       category_id: subscribeCategoryId.value ? Number(subscribeCategoryId.value) : undefined,
     })
+    void client.invalidateAccountCache()
     snackbar.show(t('plugins.subscribed'))
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
