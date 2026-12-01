@@ -123,7 +123,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
   >
     <!-- Mobile ReadYou-style TopAppBar (Left: Settings, Right: Add Subscription, Tap bar: Scroll to Top) -->
     <header
-      class="flex sm:hidden items-center justify-between min-h-14 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 bg-surface shrink-0"
+      class="flex sm:hidden items-center justify-between min-h-12 px-2 pt-[max(0.375rem,env(safe-area-inset-top))] pb-0 bg-surface shrink-0"
       @click="scrollToTop"
     >
       <MdIconButton
@@ -179,7 +179,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
       <div
         ref="scrollRef"
-        class="h-full overflow-y-auto px-4 pt-1 pb-8 sm:pb-6 flex flex-col gap-3.5 overscroll-y-contain"
+        class="h-full overflow-y-auto px-4 pt-0 sm:pt-1 pb-8 sm:pb-6 flex flex-col gap-3.5 overscroll-y-contain"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
@@ -195,7 +195,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
         <!-- Mobile ReadYou DisplayText (Account Name -> Tap to switch / rename account) -->
         <button
           type="button"
-          class="sm:hidden w-full text-left px-2 pt-5 pb-2 cursor-pointer active:opacity-70 transition-opacity"
+          class="sm:hidden w-full text-left px-2 pt-1 pb-1 cursor-pointer active:opacity-70 transition-opacity"
           @click="emit('openAccounts')"
         >
           <h1 class="text-display-small font-normal text-on-surface truncate leading-tight">
