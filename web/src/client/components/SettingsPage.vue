@@ -72,6 +72,13 @@ const mobileInDetail = computed({
   get: () => props.inDetail,
   set: (v: boolean) => emit('update:inDetail', v),
 })
+const isScrolled = ref(false)
+
+function onPaneScroll(ev: Event): void {
+  const el = ev.target as HTMLElement | null
+  if (!el || typeof el.scrollTop !== 'number') return
+  isScrolled.value = el.scrollTop > 4
+}
 
 const sections = computed(() => [
   {
@@ -324,34 +331,31 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
 <template>
   <section class="flex-1 min-w-0 min-h-0 flex flex-col bg-surface overflow-hidden select-text">
-    <!-- ReadYou Minimal Top Bar -->
+    <!-- ReadYou Minimal Top Bar (blends with surface, elevates on scroll) -->
     <header
-      class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[env(safe-area-inset-top)] border-b border-outline-variant/30 bg-surface-container-low shrink-0 select-none"
+      class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[env(safe-area-inset-top)] shrink-0 select-none transition-colors duration-150"
+      :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
     >
       <div class="flex items-center gap-1.5 min-w-0">
         <MdIconButton title="返回" @click="handleHeaderBack">
           <LuArrowLeft class="size-5" />
         </MdIconButton>
-        <span class="text-title-medium font-medium text-on-surface truncate lg:hidden">
+        <span class="text-title-large font-medium text-on-surface truncate lg:hidden">
           {{ mobileInDetail ? activeSectionMeta.title : '设置' }}
         </span>
-        <span class="hidden lg:inline text-title-medium font-medium text-on-surface">
+        <span class="hidden lg:inline text-title-large font-medium text-on-surface">
           设置
         </span>
       </div>
     </header>
 
     <!-- Adaptive Two-Pane (Desktop) / Stacked Master-Detail (Mobile) -->
-    <div class="flex-1 min-h-0 flex overflow-hidden">
+    <div class="flex-1 min-h-0 flex overflow-hidden" @scroll.capture="onPaneScroll">
       <!-- Left Settings Group List (ReadYou SettingsPage) -->
       <div
-        class="w-full lg:w-80 xl:w-88 shrink-0 overflow-y-auto lg:border-r lg:border-outline-variant/35 px-4 py-5 select-none"
+        class="w-full lg:w-80 xl:w-88 shrink-0 overflow-y-auto lg:border-r lg:border-outline-variant/35 px-4 py-4 select-none"
         :class="mobileInDetail ? 'hidden lg:block' : 'block'"
       >
-        <div class="px-3 pt-2 pb-6">
-          <h1 class="text-display-small font-normal text-on-surface tracking-tight">设置</h1>
-        </div>
-
         <div class="flex flex-col gap-1.5">
           <button
             v-for="item in sections"
@@ -394,7 +398,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
         :class="mobileInDetail ? 'block' : 'hidden lg:block'"
       >
         <div class="w-full max-w-2xl mx-auto flex flex-col gap-5">
-          <div class="px-1 pt-1 pb-2">
+          <div class="hidden lg:block px-1 pt-1 pb-2">
             <h2 class="text-headline-medium font-normal text-on-surface">
               {{ activeSectionMeta.title }}
             </h2>
