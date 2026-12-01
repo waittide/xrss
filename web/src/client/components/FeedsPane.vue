@@ -6,13 +6,15 @@ import {
   LuChevronUp,
   LuChevronsDownUp,
   LuChevronsUpDown,
-  LuMoreVertical,
+  LuCircleDot,
   LuLayers,
+  LuMoreVertical,
   LuPlus,
   LuRss,
   LuSettings,
+  LuStar,
 } from 'vue-icons-plus/lu'
-import { MdEmptyState, MdFab, MdIconButton } from '@/components/ui'
+import { MdEmptyState, MdIconButton } from '@/components/ui'
 import type { ClientCategoryDto, ClientFeedDto } from '../api'
 import { useLongPress } from '../composables/useLongPress'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
@@ -29,6 +31,7 @@ const emit = defineEmits<{
   openFeedOptions: [feed: ClientFeedDto]
   openGroupOptions: [category: ClientCategoryDto]
   openSubscribe: []
+  openAccounts: []
   toggleSettings: []
   refresh: []
 }>()
@@ -45,6 +48,38 @@ const allGroupsCollapsed = computed(
     client.sidebar.categories.length > 0 &&
     client.sidebar.categories.every((c) => Boolean(collapsedCats.value[c.id])),
 )
+
+const bannerMeta = computed(() => {
+  if (client.filter === 'starred') {
+    return {
+      title: '星标',
+      desc: '已收藏的文章',
+      icon: LuStar,
+    }
+  }
+  if (client.filter === 'unread') {
+    return {
+      title: '未读',
+      desc:
+        client.sidebar.total_unread > 0
+          ? `${client.sidebar.total_unread} 篇未读`
+          : '全部已读',
+      icon: LuCircleDot,
+    }
+  }
+  return {
+    title: '全部',
+    desc:
+      client.sidebar.total_unread > 0
+        ? `${client.sidebar.total_unread} 篇未读 · ${client.sidebar.feeds.length} 个订阅源`
+        : `${client.sidebar.feeds.length} 个订阅源`,
+    icon: LuLayers,
+  }
+})
+
+function scrollToTop(): void {
+  scrollRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
+}
 
 function toggleAllGroups(): void {
   const nextCollapsed = !allGroupsCollapsed.value
@@ -84,9 +119,33 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
 <template>
   <aside
-    class="relative flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-76 lg:w-80 shrink-0 bg-surface-container-lowest sm:bg-surface-container border-r border-outline-variant/25 overflow-hidden select-none"
+    class="relative flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-76 lg:w-80 shrink-0 bg-surface sm:bg-surface-container border-r border-outline-variant/25 overflow-hidden select-none"
   >
-    <!-- Desktop-only compact toolbar (No brand/icon; Mobile uses FAB + Bottom Navigation Bar) -->
+    <!-- Mobile ReadYou-style TopAppBar (Left: Settings, Right: Add Subscription, Tap bar: Scroll to Top) -->
+    <header
+      class="flex sm:hidden items-center justify-between min-h-14 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 bg-surface shrink-0"
+      @click="scrollToTop"
+    >
+      <MdIconButton
+        title="设置"
+        :active="settingsOpen"
+        @click.stop="emit('toggleSettings')"
+      >
+        <LuSettings class="size-5 text-on-surface" />
+      </MdIconButton>
+
+      <div class="flex-1 h-full" />
+
+      <MdIconButton
+        v-if="client.activeAccount?.kind !== 'fever'"
+        title="添加订阅"
+        @click.stop="emit('openSubscribe')"
+      >
+        <LuPlus class="size-5.5 text-on-surface" />
+      </MdIconButton>
+    </header>
+
+    <!-- Desktop compact toolbar (Unchanged) -->
     <header
       class="hidden sm:flex items-center justify-between gap-2 px-5 pt-4 pb-2 shrink-0"
     >
@@ -120,7 +179,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
       <div
         ref="scrollRef"
-        class="h-full overflow-y-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:pt-1 pb-24 sm:pb-6 flex flex-col gap-3.5 overscroll-y-contain"
+        class="h-full overflow-y-auto px-4 pt-1 pb-8 sm:pb-6 flex flex-col gap-3.5 overscroll-y-contain"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
@@ -133,67 +192,75 @@ function onSelectFeed(feed: ClientFeedDto): void {
         @mousemove="ptr.onMouseMove"
         @mouseup="ptr.onMouseUp"
       >
-        <!-- Expressive MD3 Hero Banner: All Subscriptions -->
+        <!-- Mobile ReadYou DisplayText (Account Name -> Tap to switch / rename account) -->
         <button
           type="button"
-          class="w-full flex items-center justify-between gap-3 px-5 py-4 rounded-corner-xl transition-all duration-150 active:scale-[0.985] cursor-pointer text-left"
+          class="sm:hidden w-full text-left px-2 pt-5 pb-2 cursor-pointer active:opacity-70 transition-opacity"
+          @click="emit('openAccounts')"
+        >
+          <h1 class="text-display-small font-normal text-on-surface truncate leading-tight">
+            {{ client.activeAccount?.name || 'Local' }}
+          </h1>
+        </button>
+
+        <!-- Expressive MD3 Hero Banner (ReadYou FeedsBanner, synced with FilterBar on mobile) -->
+        <button
+          type="button"
+          class="w-full flex items-center justify-between gap-3 px-5 py-5 sm:py-4 rounded-corner-xl-increased sm:rounded-corner-xl transition-all duration-150 active:scale-[0.985] cursor-pointer text-left"
           :class="
             !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
               ? 'bg-primary-container text-on-primary-container shadow-elevation-1'
-              : 'bg-surface-container-low text-on-surface hover:bg-surface-container-high'
+              : 'bg-primary-container text-on-primary-container sm:bg-surface-container-low sm:text-on-surface sm:hover:bg-surface-container-high'
           "
           @click="emit('selectScope', { categoryId: null, feedId: null })"
         >
-          <div class="flex items-center gap-3.5 min-w-0">
+          <div class="flex items-center gap-4 sm:gap-3.5 min-w-0">
             <span
               class="size-10 rounded-corner-md flex items-center justify-center shrink-0"
               :class="
                 !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
                   ? 'bg-primary/15 text-on-primary-container'
-                  : 'bg-secondary-container/70 text-on-secondary-container'
+                  : 'bg-primary/15 text-on-primary-container sm:bg-secondary-container/70 sm:text-on-secondary-container'
               "
             >
-              <LuLayers class="size-5" />
+              <component :is="bannerMeta.icon" class="size-5" />
             </span>
             <div class="min-w-0">
-              <div class="text-title-medium font-medium leading-tight">全部订阅</div>
-              <div class="text-body-small opacity-80 mt-0.5">
-                {{
-                  client.sidebar.total_unread > 0
-                    ? `${client.sidebar.total_unread} 篇未读`
-                    : `${client.sidebar.feeds.length} 个订阅源`
-                }}
+              <div class="text-title-large sm:text-title-medium font-normal sm:font-medium leading-tight">
+                {{ bannerMeta.title }}
+              </div>
+              <div class="text-body-medium sm:text-body-small opacity-80 mt-0.5 truncate">
+                {{ bannerMeta.desc }}
               </div>
             </div>
           </div>
-          <LuChevronRight class="size-4.5 opacity-70 shrink-0" />
+          <LuChevronRight class="size-5 sm:size-4.5 opacity-75 shrink-0" />
         </button>
 
         <!-- Groups Section Header -->
         <div
           v-if="client.sidebar.categories.length"
-          class="flex items-center justify-between px-2 pt-1"
+          class="flex items-center justify-between px-2.5 pt-2 sm:pt-1"
         >
-          <span class="text-label-large text-primary font-medium tracking-wide">订阅分组</span>
+          <span class="text-label-large text-primary font-medium tracking-wide">订阅源</span>
           <MdIconButton
-            size="sm"
             :title="allGroupsCollapsed ? '全部展开' : '全部折叠'"
             @click="toggleAllGroups"
           >
-            <LuChevronsUpDown v-if="allGroupsCollapsed" class="size-4" />
-            <LuChevronsDownUp v-else class="size-4" />
+            <LuChevronsUpDown v-if="allGroupsCollapsed" class="size-4.5 text-primary" />
+            <LuChevronsDownUp v-else class="size-4.5 text-primary" />
           </MdIconButton>
         </div>
 
-        <!-- MD3 Group Cards -->
+        <!-- MD3 Group Cards (ReadYou GroupWithFeedsContainer) -->
         <div
           v-for="cat in client.sidebar.categories"
           :key="cat.id"
-          class="rounded-corner-xl bg-surface-container-low overflow-hidden transition-colors border border-outline-variant/20"
+          class="rounded-corner-xl-increased sm:rounded-corner-xl bg-surface-container-low overflow-hidden transition-colors border border-outline-variant/20"
         >
           <!-- Group Header Row (long-press / right-click / hover menu -> GroupOptionSheet) -->
           <div
-            class="group/cat flex items-center justify-between gap-2 pl-4 pr-2.5 py-3.5 cursor-pointer transition-colors"
+            class="group/cat flex items-center justify-between gap-2 pl-5 pr-3.5 sm:pl-4 sm:pr-2.5 py-4 sm:py-3.5 cursor-pointer transition-colors"
             :class="
               !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId
                 ? 'bg-secondary-container/80 text-on-secondary-container'
@@ -207,8 +274,10 @@ function onSelectFeed(feed: ClientFeedDto): void {
             @contextmenu="groupPress.onContextMenu(cat, $event)"
             @click="onSelectGroup(cat)"
           >
-            <span class="text-title-small font-semibold truncate flex-1">{{ cat.title }}</span>
-            <div class="flex items-center gap-1 shrink-0">
+            <span class="text-title-medium sm:text-title-small font-medium sm:font-semibold truncate flex-1">
+              {{ cat.title }}
+            </span>
+            <div class="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 title="管理分组"
@@ -225,7 +294,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
               </span>
               <button
                 type="button"
-                class="size-7 rounded-corner-full bg-surface-container-high/80 text-on-surface-variant flex items-center justify-center hover:brightness-95 transition cursor-pointer"
+                class="size-7 rounded-corner-full bg-surface-container-high text-on-surface-variant flex items-center justify-center hover:bg-surface-container-highest transition cursor-pointer"
                 :title="collapsedCats[cat.id] ? '展开' : '折叠'"
                 @click.stop="toggleCategoryCollapse(cat.id)"
               >
@@ -238,14 +307,14 @@ function onSelectFeed(feed: ClientFeedDto): void {
           <!-- Feed Items Inside Group -->
           <div
             v-if="!collapsedCats[cat.id] && feedsInCategory(cat.id).length"
-            class="px-2 pb-2.5 flex flex-col gap-0.5"
+            class="px-2.5 sm:px-2 pb-3 sm:pb-2.5 flex flex-col gap-0.5"
           >
             <div
               v-for="feed in feedsInCategory(cat.id)"
               :key="feed.id"
               role="button"
               tabindex="0"
-              class="group/feed w-full flex items-center gap-2.5 pl-3 pr-2 py-2.5 rounded-corner-lg text-left transition-all duration-150 active:scale-[0.985] cursor-pointer"
+              class="group/feed w-full flex items-center gap-3 sm:gap-2.5 pl-3 pr-2 py-2.5 rounded-corner-lg text-left transition-all duration-150 active:scale-[0.985] cursor-pointer"
               :class="
                 !settingsOpen && client.selectedFeedId === feed.id
                   ? 'bg-secondary-container text-on-secondary-container font-medium'
@@ -283,11 +352,11 @@ function onSelectFeed(feed: ClientFeedDto): void {
               </button>
               <span
                 v-if="feed.unread_count > 0"
-                class="px-1.5 min-w-5 h-5 inline-flex items-center justify-center rounded-corner-full text-label-small font-medium shrink-0"
+                class="px-2 min-w-5 h-5 inline-flex items-center justify-center rounded-corner-full text-label-small font-medium shrink-0"
                 :class="
                   !settingsOpen && client.selectedFeedId === feed.id
                     ? 'bg-primary/15 text-on-secondary-container'
-                    : 'bg-surface-container-highest/75 text-on-surface-variant'
+                    : 'bg-surface-container-high text-on-surface-variant'
                 "
               >
                 {{ feed.unread_count }}
@@ -299,7 +368,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
         <MdEmptyState
           v-if="!client.loadingSidebar && client.sidebar.feeds.length === 0"
           title="尚未添加订阅"
-          description="点击右下角按钮添加订阅源，或下拉刷新同步云端账户。"
+          description="点击右上角加号添加订阅源，或下拉刷新同步云端账户。"
           class="py-10"
         >
           <template #icon><LuRss class="size-6" /></template>
@@ -313,15 +382,5 @@ function onSelectFeed(feed: ClientFeedDto): void {
         </p>
       </div>
     </div>
-
-    <!-- Mobile MD3 Floating Action Button (Add Subscription) -->
-    <MdFab
-      v-if="client.activeAccount?.kind !== 'fever'"
-      title="添加订阅"
-      class="sm:hidden absolute right-4 bottom-4 z-30"
-      @click="emit('openSubscribe')"
-    >
-      <LuPlus class="size-6" />
-    </MdFab>
   </aside>
 </template>

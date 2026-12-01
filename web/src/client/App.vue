@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuInbox, LuRss, LuSettings, LuX } from 'vue-icons-plus/lu'
+import { LuX } from 'vue-icons-plus/lu'
 import { MdConfirmHost, MdSnackbarHost } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import {
@@ -17,10 +17,12 @@ import {
   type ClientFeedDto,
 } from './api'
 import AccountModal from './components/AccountModal.vue'
+import AccountsDialog from './components/AccountsDialog.vue'
 import ArticleFlowPane from './components/ArticleFlowPane.vue'
 import FeedOptionSheet from './components/FeedOptionSheet.vue'
 import FeedsPane from './components/FeedsPane.vue'
 import GroupOptionSheet from './components/GroupOptionSheet.vue'
+import ReadYouFilterBar from './components/ReadYouFilterBar.vue'
 import ReadingPane from './components/ReadingPane.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import SubscribeModal from './components/SubscribeModal.vue'
@@ -35,6 +37,7 @@ const client = useClientStore()
 const snackbar = useSnackbarStore()
 
 const mobilePane = ref<'feeds' | 'flow' | 'reading'>('feeds')
+const accountsDialogOpen = ref(false)
 const accountModalOpen = ref(false)
 const subscribeModalOpen = ref(false)
 const typographyOpen = ref(false)
@@ -68,6 +71,7 @@ const navigationDepth = computed(() => {
   if (lightboxSrc.value) depth += 1
   if (editingFeed.value) depth += 1
   if (editingCategory.value) depth += 1
+  if (accountsDialogOpen.value) depth += 1
   if (accountModalOpen.value) depth += 1
   if (subscribeModalOpen.value) depth += 1
   if (typographyOpen.value) depth += 1
@@ -89,6 +93,10 @@ function handleSystemBackStep(): void {
   }
   if (accountModalOpen.value) {
     accountModalOpen.value = false
+    return
+  }
+  if (accountsDialogOpen.value) {
+    accountsDialogOpen.value = false
     return
   }
   if (subscribeModalOpen.value) {
@@ -369,7 +377,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
 <template>
   <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-none">
-    <!-- COLUMN 1: MD3 Feeds Pane (Pull-to-Refresh + Long-Press Edit + Mobile FAB) -->
+    <!-- COLUMN 1: MD3 Feeds Pane (ReadYou mobile TopAppBar + DisplayText + Pull-to-Refresh + Long-Press Edit) -->
     <FeedsPane
       :settings-open="settingsOpen"
       :refreshing="client.refreshing"
@@ -378,6 +386,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       @open-feed-options="(f) => (editingFeed = f)"
       @open-group-options="(c) => (editingCategory = c)"
       @open-subscribe="subscribeModalOpen = true"
+      @open-accounts="accountsDialogOpen = true"
       @toggle-settings="settingsOpen = !settingsOpen"
       @refresh="handleRefresh"
     />
@@ -422,51 +431,13 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       @open-image="(src) => (lightboxSrc = src)"
     />
 
-    <!-- Mobile MD3 Navigation Bar (Shown on Feeds home) -->
-    <nav
+    <!-- Mobile ReadYou FilterBar (Starred / Unread / All on Feeds home) -->
+    <ReadYouFilterBar
       v-if="!settingsOpen && mobilePane === 'feeds'"
-      class="shrink-0 flex sm:hidden items-center justify-around bg-surface-container border-t border-outline-variant/25 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-    >
-      <button
-        type="button"
-        title="订阅"
-        aria-label="订阅"
-        class="flex flex-col items-center justify-center gap-0.5 flex-1 cursor-pointer text-on-surface"
-        :class="theme.showNavLabels ? 'py-0.5' : 'py-1.5'"
-        @click="mobilePane = 'feeds'"
-      >
-        <span class="px-5 py-1 rounded-corner-full bg-secondary-container text-on-secondary-container">
-          <LuRss class="size-5" />
-        </span>
-        <span v-if="theme.showNavLabels" class="text-label-small font-medium">订阅</span>
-      </button>
-      <button
-        type="button"
-        title="阅读流"
-        aria-label="阅读流"
-        class="flex flex-col items-center justify-center gap-0.5 flex-1 cursor-pointer text-on-surface-variant"
-        :class="theme.showNavLabels ? 'py-0.5' : 'py-1.5'"
-        @click="mobilePane = 'flow'"
-      >
-        <span class="px-5 py-1 rounded-corner-full">
-          <LuInbox class="size-5" />
-        </span>
-        <span v-if="theme.showNavLabels" class="text-label-small">阅读流</span>
-      </button>
-      <button
-        type="button"
-        title="设置"
-        aria-label="设置"
-        class="flex flex-col items-center justify-center gap-0.5 flex-1 cursor-pointer text-on-surface-variant"
-        :class="theme.showNavLabels ? 'py-0.5' : 'py-1.5'"
-        @click="settingsOpen = true"
-      >
-        <span class="px-5 py-1 rounded-corner-full">
-          <LuSettings class="size-5" />
-        </span>
-        <span v-if="theme.showNavLabels" class="text-label-small">设置</span>
-      </button>
-    </nav>
+      class="sm:hidden"
+      :model-value="client.filter"
+      @update:model-value="setFilter"
+    />
 
     <!-- Image Lightbox -->
     <Teleport to="body">
@@ -503,6 +474,11 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     />
 
     <!-- Dialogs & Hosts -->
+    <AccountsDialog
+      :open="accountsDialogOpen"
+      @close="accountsDialogOpen = false"
+      @add-account="accountModalOpen = true"
+    />
     <AccountModal :open="accountModalOpen" @close="accountModalOpen = false" />
     <SubscribeModal :open="subscribeModalOpen" @close="subscribeModalOpen = false" />
     <TypographyDialog :open="typographyOpen" @close="typographyOpen = false" />
