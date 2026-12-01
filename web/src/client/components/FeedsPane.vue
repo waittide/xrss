@@ -46,21 +46,25 @@ const emit = defineEmits<{
 const client = useClientStore()
 
 const scrollRef = ref<HTMLElement | null>(null)
+const sortListRef = ref<HTMLElement | null>(null)
 const collapsedCats = ref<Record<string, boolean>>({})
 const sortingGroups = ref(false)
 const draggingCatId = ref<string | null>(null)
-const dropTargetCatId = ref<string | null>(null)
-const dropPosition = ref<'before' | 'after'>('before')
+const dragFromIdx = ref(-1)
+const dragOverIdx = ref(-1)
+const dragFloatingY = ref(0)
+const dragRowHeight = ref(48)
+let dragGrabOffsetY = 0
 let activeDragPointerId = -1
 let activeDragClientY = 0
 let dragMaxScrollTop = 0
 let autoScrollRaf: number | null = null
-const groupCardRefs = new Map<string, HTMLElement>()
 
-function setGroupCardRef(catId: string, el: HTMLElement | null): void {
-  if (el) groupCardRefs.set(catId, el)
-  else groupCardRefs.delete(catId)
-}
+const draggingCat = computed(() =>
+  draggingCatId.value
+    ? orderedCategories.value.find((c) => c.id === draggingCatId.value) ?? null
+    : null,
+)
 
 function stopAutoScroll(): void {
   if (autoScrollRaf !== null) {
@@ -83,8 +87,9 @@ function resetDragState(): void {
   stopAutoScroll()
   cleanupDragListeners()
   draggingCatId.value = null
-  dropTargetCatId.value = null
-  dropPosition.value = 'before'
+  dragFromIdx.value = -1
+  dragOverIdx.value = -1
+  dragFloatingY.value = 0
   activeDragPointerId = -1
 }
 
@@ -185,58 +190,31 @@ function moveCategory(fromIdx: number, toIdx: number, persist = true): void {
   client.setCategoryOrder(list, persist)
 }
 
-function applyDropOrder(fromId: string, targetId: string, pos: 'before' | 'after'): void {
-  if (fromId === targetId) return
-  const current = orderedCategories.value.map((c) => c.id)
-  const fromIdx = current.indexOf(fromId)
-  if (fromIdx < 0) return
-  const next = [...current]
-  const [moved] = next.splice(fromIdx, 1)
-  if (!moved) return
-  let targetIdx = next.indexOf(targetId)
-  if (targetIdx < 0) return
-  if (pos === 'after') targetIdx += 1
-  next.splice(targetIdx, 0, moved)
-  if (next.every((id, idx) => id === current[idx])) return
-  client.setCategoryOrder(next, true)
+// Clamped 1:1 floating-row + smooth sibling-shift drag reorder (no HTML5 ghost, no scrollHeight inflation)
+function sortRowShiftY(idx: number): number {
+  const from = dragFromIdx.value
+  const over = dragOverIdx.value
+  if (from < 0 || over < 0 || idx === from) return 0
+  if (from < over && idx > from && idx <= over) {
+    return -dragRowHeight.value
+  }
+  if (from > over && idx >= over && idx < from) {
+    return dragRowHeight.value
+  }
+  return 0
 }
 
-// Unified Pointer Events insertion-line drag reorder (no HTML5 native ghost, no translateY overflow)
-function updateDropTarget(clientY: number): void {
-  const fromId = draggingCatId.value
-  if (!fromId) return
-  const cats = orderedCategories.value
-  if (cats.length <= 1) return
-
-  let bestId: string | null = null
-  let bestPos: 'before' | 'after' = 'before'
-  let minDist = Number.POSITIVE_INFINITY
-
-  for (const cat of cats) {
-    const el = groupCardRefs.get(cat.id)
-    if (!el) continue
-    const rect = el.getBoundingClientRect()
-    const mid = rect.top + rect.height / 2
-    if (clientY >= rect.top && clientY <= rect.bottom) {
-      bestId = cat.id
-      bestPos = clientY < mid ? 'before' : 'after'
-      minDist = 0
-      break
-    }
-    const dist = Math.abs(clientY - mid)
-    if (dist < minDist) {
-      minDist = dist
-      bestId = cat.id
-      bestPos = clientY < mid ? 'before' : 'after'
-    }
-  }
-
-  if (!bestId || bestId === fromId) {
-    dropTargetCatId.value = null
-    return
-  }
-  dropTargetCatId.value = bestId
-  dropPosition.value = bestPos
+function updateDragPosition(clientY: number): void {
+  const listEl = sortListRef.value
+  const count = orderedCategories.value.length
+  if (!listEl || count <= 1 || dragFromIdx.value < 0) return
+  const listRect = listEl.getBoundingClientRect()
+  const rowH = dragRowHeight.value || 48
+  const maxTop = Math.max(0, (count - 1) * rowH)
+  const rawTop = clientY - listRect.top - dragGrabOffsetY
+  const clampedTop = Math.max(0, Math.min(maxTop, rawTop))
+  dragFloatingY.value = clampedTop
+  dragOverIdx.value = Math.max(0, Math.min(count - 1, Math.round(clampedTop / rowH)))
 }
 
 function stepDragAutoScroll(): void {
@@ -263,7 +241,7 @@ function stepDragAutoScroll(): void {
       const target = Math.max(0, Math.min(dragMaxScrollTop, container.scrollTop + speed))
       if (target !== container.scrollTop) {
         container.scrollTop = target
-        updateDropTarget(activeDragClientY)
+        updateDragPosition(activeDragClientY)
       }
     }
   }
@@ -280,35 +258,47 @@ function onDragPointerMove(e: PointerEvent): void {
   if (e.pointerId !== activeDragPointerId) return
   e.preventDefault()
   activeDragClientY = e.clientY
-  updateDropTarget(e.clientY)
+  updateDragPosition(e.clientY)
 }
 
 function onDragPointerEnd(e: PointerEvent): void {
   if (e.pointerId !== activeDragPointerId) return
-  const fromId = draggingCatId.value
-  const targetId = dropTargetCatId.value
-  const pos = dropPosition.value
+  const from = dragFromIdx.value
+  const to = dragOverIdx.value
   resetDragState()
-  if (fromId && targetId) {
-    applyDropOrder(fromId, targetId, pos)
+  if (from >= 0 && to >= 0 && from !== to) {
+    moveCategory(from, to, true)
   }
 }
 
-function onSortRowPointerDown(catId: string, e: PointerEvent): void {
+function onSortRowPointerDown(catId: string, idx: number, e: PointerEvent): void {
   if (!sortingGroups.value || orderedCategories.value.length <= 1) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   const target = e.target as HTMLElement | null
   if (target?.closest('[data-sort-actions]')) return
+  const rowEl = e.currentTarget as HTMLElement | null
+  const listEl = sortListRef.value
+  if (!rowEl || !listEl) return
+
   e.preventDefault()
   e.stopPropagation()
   resetDragState()
+
   const container = scrollRef.value
   dragMaxScrollTop = container
     ? Math.max(0, container.scrollHeight - container.clientHeight)
     : 0
+  const rowRect = rowEl.getBoundingClientRect()
+  const listRect = listEl.getBoundingClientRect()
+  dragRowHeight.value = rowRect.height || 48
+  dragGrabOffsetY = e.clientY - rowRect.top
   draggingCatId.value = catId
+  dragFromIdx.value = idx
+  dragOverIdx.value = idx
+  dragFloatingY.value = Math.max(0, rowRect.top - listRect.top)
   activeDragPointerId = e.pointerId
   activeDragClientY = e.clientY
+
   if (typeof document !== 'undefined') {
     document.body.style.cursor = 'grabbing'
   }
@@ -547,35 +537,32 @@ function onScrollMouseUp(): void {
           </div>
         </div>
 
-        <!-- Compact xmedia-style Sortable List when reordering groups -->
+        <!-- Compact xmedia-style Sortable List with smooth 1:1 clamped drag animation -->
         <div
           v-if="sortingGroups && orderedCategories.length"
-          class="rounded-corner-xl bg-surface-container-low border border-outline-variant/25 overflow-hidden divide-y divide-outline-variant/20"
+          ref="sortListRef"
+          class="relative rounded-corner-xl bg-surface-container-low border border-outline-variant/25 overflow-hidden"
         >
           <div
             v-for="(cat, catIdx) in orderedCategories"
             :key="cat.id"
-            :ref="(el) => setGroupCardRef(cat.id, el as HTMLElement | null)"
-            class="relative flex h-12 items-center justify-between gap-2.5 px-3 select-none touch-none transition-colors duration-150"
+            class="relative flex h-12 items-center justify-between gap-2.5 px-3 border-b border-outline-variant/20 last:border-b-0 select-none touch-none"
             :class="[
-              draggingCatId === cat.id
-                ? 'opacity-40 bg-surface-container-high'
-                : 'hover:bg-surface-container',
+              draggingCatId
+                ? 'transition-transform duration-150 ease-standard'
+                : 'transition-colors duration-150 hover:bg-surface-container',
+              draggingCatId === cat.id ? 'opacity-0 pointer-events-none' : '',
               orderedCategories.length > 1 ? 'cursor-grab active:cursor-grabbing' : '',
             ]"
-            @pointerdown="onSortRowPointerDown(cat.id, $event)"
+            :style="
+              draggingCatId && draggingCatId !== cat.id
+                ? { transform: `translateY(${sortRowShiftY(catIdx)}px)` }
+                : undefined
+            "
+            @pointerdown="onSortRowPointerDown(cat.id, catIdx, $event)"
             @touchmove.prevent
             @contextmenu.prevent
           >
-            <div
-              v-if="dropTargetCatId === cat.id && dropPosition === 'before'"
-              class="pointer-events-none absolute top-0 right-3 left-3 z-10 h-0.5 rounded-corner-full bg-primary"
-            />
-            <div
-              v-if="dropTargetCatId === cat.id && dropPosition === 'after'"
-              class="pointer-events-none absolute right-3 bottom-0 left-3 z-10 h-0.5 rounded-corner-full bg-primary"
-            />
-
             <div class="flex min-w-0 flex-1 items-center gap-2.5">
               <span
                 class="flex h-7 w-5 shrink-0 items-center justify-center rounded-corner-xs text-on-surface-variant"
@@ -607,6 +594,37 @@ function onScrollMouseUp(): void {
               >
                 <LuArrowDown class="size-4" />
               </button>
+            </div>
+          </div>
+
+          <!-- Clamped 1:1 Floating Drag Preview Row (strictly inside list bounds) -->
+          <div
+            v-if="draggingCat"
+            class="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-12 items-center justify-between gap-2.5 px-3 bg-surface-container text-on-surface shadow-elevation-2 ring-1 ring-primary/45 rounded-corner-md"
+            :style="{
+              height: `${dragRowHeight}px`,
+              transform: `translateY(${dragFloatingY}px)`,
+            }"
+          >
+            <div class="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                class="flex h-7 w-5 shrink-0 items-center justify-center rounded-corner-xs text-primary"
+                aria-hidden="true"
+              >
+                <LuGripVertical class="size-4" />
+              </span>
+              <span class="text-title-small font-semibold text-on-surface truncate flex-1">
+                {{ draggingCat.title }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1 shrink-0 opacity-45">
+              <span class="size-7 inline-flex items-center justify-center text-on-surface-variant">
+                <LuArrowUp class="size-4" />
+              </span>
+              <span class="size-7 inline-flex items-center justify-center text-on-surface-variant">
+                <LuArrowDown class="size-4" />
+              </span>
             </div>
           </div>
         </div>
