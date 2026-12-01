@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuCopy, LuKey, LuPlus, LuTrash2, LuUsers } from 'vue-icons-plus/lu'
+import { LuCopy, LuPlus, LuTrash2, LuUsers } from 'vue-icons-plus/lu'
 import { apiRequest } from '@/api/http'
 import AppearancePanel from '@/components/AppearancePanel.vue'
 import {
@@ -9,7 +9,6 @@ import {
   MdCard,
   MdChip,
   MdDialog,
-  MdEmptyState,
   MdIconButton,
   MdSwitch,
   MdTextField,
@@ -24,7 +23,7 @@ const auth = useAuthStore()
 const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
 
-type SettingsTab = 'appearance' | 'api_keys' | 'protocols' | 'users' | 'overview'
+type SettingsTab = 'appearance' | 'protocols' | 'users' | 'overview'
 const activeTab = ref<SettingsTab>('appearance')
 
 const apiKeys = ref<ApiKeyDto[]>([])
@@ -146,9 +145,6 @@ async function copyText(text: string): Promise<void> {
         <MdChip :selected="activeTab === 'appearance'" @click="activeTab = 'appearance'">
           {{ t('settings.tabAppearance') }}
         </MdChip>
-        <MdChip :selected="activeTab === 'api_keys'" @click="activeTab = 'api_keys'">
-          {{ t('settings.tabApiKeys') }}
-        </MdChip>
         <MdChip :selected="activeTab === 'protocols'" @click="activeTab = 'protocols'">
           {{ t('settings.tabProtocols') }}
         </MdChip>
@@ -163,84 +159,65 @@ async function copyText(text: string): Promise<void> {
       <!-- Appearance Tab -->
       <AppearancePanel v-if="activeTab === 'appearance'" />
 
-      <!-- API Keys Tab -->
-      <div v-else-if="activeTab === 'api_keys'" class="flex flex-col gap-4">
-        <MdCard variant="filled" padding="lg" class="flex flex-col gap-4">
-          <p class="text-body-medium text-on-surface-variant">{{ t('settings.apiKeyDesc') }}</p>
-          <div class="flex flex-col sm:flex-row sm:items-end gap-2">
-            <MdTextField
-              v-model="newKeyDesc"
-              :label="t('settings.apiKeyLabel')"
-              placeholder="例如：我的手机"
-              class="flex-1"
-            />
-            <MdButton :loading="creatingKey" class="shrink-0 h-11 self-end sm:self-auto" @click="handleCreateApiKey">
-              <LuPlus class="size-4" />
-              <span>{{ t('settings.createApiKey') }}</span>
-            </MdButton>
-          </div>
-        </MdCard>
-
-        <MdEmptyState v-if="!apiKeys.length" :title="t('settings.noApiKeys')">
-          <template #icon><LuKey class="size-6" /></template>
-        </MdEmptyState>
-
-        <div v-else class="flex flex-col gap-2.5">
-          <MdCard
-            v-for="key in apiKeys"
-            :key="key.id"
-            variant="filled"
-            padding="md"
-            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div class="min-w-0">
-              <div class="text-title-small text-on-surface">{{ key.description }}</div>
-              <code class="text-body-small text-primary break-all">{{ key.token }}</code>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <MdIconButton :title="t('settings.copy')" @click="copyText(key.token)">
-                <LuCopy class="size-4" />
-              </MdIconButton>
-              <MdIconButton :title="t('common.delete')" @click="handleDeleteApiKey(key.id)">
-                <LuTrash2 class="size-4 text-error" />
-              </MdIconButton>
-            </div>
-          </MdCard>
-        </div>
-      </div>
-
       <!-- Open Protocols Tab -->
       <div v-else-if="activeTab === 'protocols'" class="flex flex-col gap-4">
-        <p class="text-body-medium text-on-surface-variant">{{ t('settings.protocolsDesc') }}</p>
-
         <MdCard variant="filled" padding="lg" class="flex flex-col gap-3">
           <div class="flex items-center justify-between">
-            <div>
-              <h3 class="text-title-medium text-on-surface">Miniflux REST API v1</h3>
-              <p class="text-body-small text-on-surface-variant">
-                X-Auth-Token 或 HTTP Basic Auth · 兼容 ReadYou、Reeder、NetNewsWire、FeedMe
-              </p>
-            </div>
+            <h3 class="text-title-medium text-on-surface">XRSS</h3>
             <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
               Active
             </span>
           </div>
           <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container-highest">
-            <code class="text-body-small text-on-surface break-all">{{ origin }}/v1</code>
-            <MdIconButton :title="t('settings.copy')" @click="copyText(`${origin}/v1`)">
+            <code class="text-body-small text-on-surface break-all">{{ origin }}</code>
+            <MdIconButton :title="t('settings.copy')" @click="copyText(origin)">
               <LuCopy class="size-4" />
             </MdIconButton>
+          </div>
+
+          <!-- Merged API Keys section -->
+          <div class="border-t border-outline-variant/40 pt-3 mt-1 flex flex-col gap-3">
+            <div class="text-title-small text-on-surface">{{ t('settings.tabApiKeys') }}</div>
+            <div class="flex flex-col sm:flex-row sm:items-end gap-2">
+              <MdTextField
+                v-model="newKeyDesc"
+                :label="t('settings.apiKeyLabel')"
+                :placeholder="t('settings.apiKeyPlaceholder')"
+                class="flex-1"
+              />
+              <MdButton :loading="creatingKey" class="shrink-0 h-11 self-end sm:self-auto" @click="handleCreateApiKey">
+                <LuPlus class="size-4" />
+                <span>{{ t('settings.createApiKey') }}</span>
+              </MdButton>
+            </div>
+
+            <div v-if="apiKeys.length" class="flex flex-col gap-2">
+              <div
+                v-for="key in apiKeys"
+                :key="key.id"
+                class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container"
+              >
+                <div class="min-w-0">
+                  <div class="text-label-large text-on-surface">{{ key.description }}</div>
+                  <code class="text-body-small text-primary break-all">{{ key.token }}</code>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <MdIconButton :title="t('settings.copy')" @click="copyText(key.token)">
+                    <LuCopy class="size-4" />
+                  </MdIconButton>
+                  <MdIconButton :title="t('common.delete')" @click="handleDeleteApiKey(key.id)">
+                    <LuTrash2 class="size-4 text-error" />
+                  </MdIconButton>
+                </div>
+              </div>
+            </div>
+            <p v-else class="text-body-small text-on-surface-variant">{{ t('settings.noApiKeys') }}</p>
           </div>
         </MdCard>
 
         <MdCard variant="filled" padding="lg" class="flex flex-col gap-3">
           <div class="flex items-center justify-between">
-            <div>
-              <h3 class="text-title-medium text-on-surface">Fever API</h3>
-              <p class="text-body-small text-on-surface-variant">
-                MD5(username:password) · 兼容 ReadYou、Reeder、Unread、NetNewsWire
-              </p>
-            </div>
+            <h3 class="text-title-medium text-on-surface">Fever API</h3>
             <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
               Active
             </span>
@@ -268,19 +245,14 @@ async function copyText(text: string): Promise<void> {
 
         <MdCard variant="filled" padding="lg" class="flex flex-col gap-3">
           <div class="flex items-center justify-between">
-            <div>
-              <h3 class="text-title-medium text-on-surface">Google Reader API</h3>
-              <p class="text-body-small text-on-surface-variant">
-                ClientLogin 鉴权 · 兼容 ReadYou、FreshRSS、Reeder、FeedMe
-              </p>
-            </div>
+            <h3 class="text-title-medium text-on-surface">Google Reader API</h3>
             <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
               Active
             </span>
           </div>
           <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container-highest">
-            <code class="text-body-small text-on-surface break-all">{{ origin }}/reader/api/0</code>
-            <MdIconButton :title="t('settings.copy')" @click="copyText(`${origin}/reader/api/0`)">
+            <code class="text-body-small text-on-surface break-all">{{ origin }}</code>
+            <MdIconButton :title="t('settings.copy')" @click="copyText(origin)">
               <LuCopy class="size-4" />
             </MdIconButton>
           </div>
