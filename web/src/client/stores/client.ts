@@ -180,6 +180,12 @@ export const useClientStore = defineStore('xrss-client', () => {
   const readerPrefs = ref<ReaderPrefs>(loadReaderPrefs())
   let nativePrefsEnabled = false
   let hydratingPrefs = false
+  let entriesRequestSeq = 0
+  let lastEntriesScopeKey = ''
+
+  function currentEntriesScopeKey(): string {
+    return `${activeAccountId.value}|${filter.value}|${selectedCategoryId.value ?? ''}|${selectedFeedId.value ?? ''}|${search.value.trim()}`
+  }
 
   watch(
     readerPrefs,
@@ -291,6 +297,9 @@ export const useClientStore = defineStore('xrss-client', () => {
     selectedCategoryId.value = null
     selectedFeedId.value = null
     selectedEntry.value = null
+    entries.value = []
+    totalEntries.value = 0
+    lastEntriesScopeKey = ''
     await Promise.all([loadSidebar(), loadEntries()])
   }
 
@@ -304,6 +313,13 @@ export const useClientStore = defineStore('xrss-client', () => {
   }
 
   async function loadEntries(offset = 0, append = false): Promise<void> {
+    const reqId = ++entriesRequestSeq
+    const scopeKey = currentEntriesScopeKey()
+    if (!append && scopeKey !== lastEntriesScopeKey) {
+      entries.value = []
+      totalEntries.value = 0
+      lastEntriesScopeKey = scopeKey
+    }
     loadingEntries.value = true
     try {
       const page = await clientApi.listEntries(activeAccountId.value, {
@@ -320,14 +336,18 @@ export const useClientStore = defineStore('xrss-client', () => {
         limit: 50,
         offset,
       })
+      if (reqId !== entriesRequestSeq) return
       totalEntries.value = page.total
       if (append) {
         entries.value = [...entries.value, ...page.entries]
       } else {
         entries.value = page.entries
       }
+      lastEntriesScopeKey = scopeKey
     } finally {
-      loadingEntries.value = false
+      if (reqId === entriesRequestSeq) {
+        loadingEntries.value = false
+      }
     }
   }
 

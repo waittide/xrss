@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import {
   LuArrowLeft,
   LuCheckCheck,
@@ -33,6 +33,15 @@ const scrollRef = ref<HTMLElement | null>(null)
 const searchOpen = ref(false)
 
 const ptr = usePullToRefresh(scrollRef, toRef(props, 'refreshing'), () => emit('refresh'))
+
+watch(
+  [() => client.activeAccountId, () => client.selectedFeedId, () => client.selectedCategoryId, () => client.filter],
+  () => {
+    if (scrollRef.value) {
+      scrollRef.value.scrollTop = 0
+    }
+  },
+)
 
 interface DateSection {
   key: string
@@ -169,9 +178,21 @@ function formatTime(iso: string): string {
       >
         <div
           v-if="client.loadingEntries && !client.entries.length"
-          class="p-10 text-center text-body-medium text-on-surface-variant"
+          class="flex flex-col gap-2 px-3 pt-3"
+          aria-busy="true"
         >
-          加载中...
+          <div
+            v-for="n in 6"
+            :key="n"
+            class="px-4 py-3.5 rounded-corner-lg-increased bg-surface-container-low border border-outline-variant/15 animate-pulse flex flex-col gap-2"
+          >
+            <div class="flex items-center justify-between gap-4">
+              <div class="h-3 w-24 rounded-corner-full bg-surface-container-high" />
+              <div class="h-3 w-10 rounded-corner-full bg-surface-container-high" />
+            </div>
+            <div class="h-4 w-5/6 rounded-corner-sm bg-surface-container-high" />
+            <div class="h-3.5 w-2/3 rounded-corner-sm bg-surface-container-high/70" />
+          </div>
         </div>
 
         <MdEmptyState
