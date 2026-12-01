@@ -1,5 +1,10 @@
+mod category_repo;
+mod entry_repo;
+mod feed_repo;
 pub(crate) mod models;
+mod plugin_repo;
 pub mod store;
+mod user_repo;
 
 use std::path::Path;
 

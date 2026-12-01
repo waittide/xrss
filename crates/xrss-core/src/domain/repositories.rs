@@ -109,6 +109,7 @@ pub trait EntryRepository: Send + Sync {
         user_id: i64,
         feed_id: Option<i64>,
         category_id: Option<i64>,
+        before: Option<Timestamp>,
         now: Timestamp,
     ) -> BoxFuture<'_, DomainResult<usize>>;
     fn flush_history(&self, user_id: i64, now: Timestamp) -> BoxFuture<'_, DomainResult<usize>>;
@@ -127,7 +128,7 @@ pub trait EntryRepository: Send + Sync {
         user_id: i64,
         enclosure_id: i64,
         progression: i64,
-    ) -> BoxFuture<'_, DomainResult<Option<Enclosure>>>;
+    ) -> BoxFuture<'_, DomainResult<()>>;
     fn query_entries<'a>(
         &'a self,
         user_id: i64,

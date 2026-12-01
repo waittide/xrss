@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::domain::error::{DomainError, DomainResult};
 pub use crate::domain::font::{CustomFont, FontFormat, MAX_FONT_FILE_BYTES, MAX_STORED_FONTS};
+use crate::domain::repositories::{BoxFuture, FontRepository};
 
 const MANIFEST_FILE: &str = "manifest.json";
 
@@ -158,6 +159,32 @@ impl FsFontStore {
         let _ = tokio::fs::remove_file(self.font_file_path(&removed)).await;
         self.write_manifest(&manifest).await?;
         Ok(())
+    }
+}
+
+impl FontRepository for FsFontStore {
+    fn list_fonts(&self) -> BoxFuture<'_, DomainResult<Vec<CustomFont>>> {
+        Box::pin(async move { FsFontStore::list(self).await })
+    }
+
+    fn add_font<'a>(
+        &'a self,
+        file_name: &'a str,
+        custom_name: Option<&'a str>,
+        bytes: &'a [u8],
+    ) -> BoxFuture<'a, DomainResult<CustomFont>> {
+        Box::pin(async move { FsFontStore::add(self, file_name, custom_name, bytes).await })
+    }
+
+    fn read_font_file<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, DomainResult<(CustomFont, Vec<u8>)>> {
+        Box::pin(async move { FsFontStore::read_file(self, id).await })
+    }
+
+    fn delete_font<'a>(&'a self, id: &'a str) -> BoxFuture<'a, DomainResult<()>> {
+        Box::pin(async move { FsFontStore::delete(self, id).await })
     }
 }
 
