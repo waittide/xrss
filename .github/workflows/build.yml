@@ -68,6 +68,9 @@ jobs:
     name: Clippy & Workspace Tests
     needs: build-web
     runs-on: ubuntu-22.04
+    defaults:
+      run:
+        shell: bash
     container:
       image: ghcr.io/waittide/xrss-ci-linux:latest
       credentials:
@@ -101,6 +104,9 @@ jobs:
     name: Build Server (${{ matrix.name }})
     needs: build-web
     runs-on: ubuntu-22.04
+    defaults:
+      run:
+        shell: bash
     container:
       image: ghcr.io/waittide/xrss-ci-linux:latest
       credentials:
@@ -362,6 +368,9 @@ jobs:
     name: Build Tauri Desktop (${{ matrix.name }})
     needs: build-web
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     container:
       image: ghcr.io/waittide/xrss-ci-linux:latest
       credentials:
@@ -634,6 +643,9 @@ jobs:
     name: Build Tauri Android (aarch64 APK)
     needs: build-web
     runs-on: ubuntu-22.04
+    defaults:
+      run:
+        shell: bash
     container:
       image: ghcr.io/waittide/xrss-ci-android:latest
       credentials:
