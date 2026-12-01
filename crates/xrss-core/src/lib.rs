@@ -5,6 +5,7 @@ pub mod infra;
 pub mod plugin;
 
 pub use application::auth::AuthService;
+pub use application::font::FontService;
 pub use application::plugin::PluginService;
 pub use application::rss::RssService;
 pub use domain::error::{DomainError, DomainResult};

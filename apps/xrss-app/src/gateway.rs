@@ -24,7 +24,7 @@ use tower_http::cors::CorsLayer;
 use xrss_core::domain::rss::{CreateFeedInput, EntryQuery, EntryStatus, UpdateFeedInput};
 use xrss_core::infra::fonts::FsFontStore;
 use xrss_core::infra::security::constant_time_eq;
-use xrss_core::{AuthService, RssService, RssStore, connect_and_init};
+use xrss_core::{AuthService, FontService, RssService, RssStore, connect_and_init};
 
 use crate::accounts::{
     AccountCredentials, AccountKind, AccountRecord, AccountStore, LOCAL_ACCOUNT_ID,
@@ -46,7 +46,7 @@ struct EmbeddedClientWebAssets;
 pub struct ClientGatewayState {
     pub accounts: AccountStore,
     pub app_icon: AppIconStore,
-    pub custom_fonts: Arc<FsFontStore>,
+    pub custom_fonts: FontService,
     pub preferences_path: PathBuf,
     pub preferences: Arc<tokio::sync::RwLock<serde_json::Map<String, Value>>>,
     pub local_rss: RssService,
@@ -108,7 +108,7 @@ pub async fn build_state(
     std::fs::create_dir_all(&data_dir)?;
     let accounts = AccountStore::load(&data_dir)?;
     let app_icon = AppIconStore::open(data_dir.join("app_icon"), icon_applier);
-    let custom_fonts = Arc::new(FsFontStore::new(data_dir.join("fonts")));
+    let custom_fonts = FontService::new(FsFontStore::new(data_dir.join("fonts")));
     let preferences_path = data_dir.join("preferences.json");
     let initial_prefs = std::fs::read(&preferences_path)
         .ok()

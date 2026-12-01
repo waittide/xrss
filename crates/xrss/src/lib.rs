@@ -8,7 +8,6 @@ pub mod error;
 pub mod static_files;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -21,7 +20,7 @@ use tower_http::trace::TraceLayer;
 use tracing::{info, warn};
 use xrss_core::infra::fonts::FsFontStore;
 use xrss_core::infra::security::MediaProxySigner;
-use xrss_core::{AuthService, RssService, RssStore, connect_and_init};
+use xrss_core::{AuthService, FontService, PluginService, RssService, RssStore, connect_and_init};
 
 #[derive(Debug, Clone)]
 pub struct XrssConfig {
@@ -45,7 +44,8 @@ pub struct XrssInitOptions {
 pub struct AppState {
     pub auth: AuthService,
     pub rss: RssService,
-    pub fonts: Arc<FsFontStore>,
+    pub plugins: PluginService,
+    pub fonts: FontService,
     pub media_proxy: MediaProxySigner,
     pub jwt_ttl_secs: u64,
     pub polling_interval_secs: u64,
@@ -73,10 +73,12 @@ impl XrssApp {
         let rss = RssService::new(store, opts.allow_private_ips, config.polling_interval_secs)
             .context("failed to initialize rss service")?;
 
-        let fonts = Arc::new(FsFontStore::new(config.data_dir.join("fonts")));
+        let plugins = rss.plugins().clone();
+        let fonts = FontService::new(FsFontStore::new(config.data_dir.join("fonts")));
         let state = AppState {
             auth,
             rss: rss.clone(),
+            plugins,
             fonts,
             media_proxy: MediaProxySigner::new(&config.secret),
             jwt_ttl_secs: config.jwt_ttl_secs,

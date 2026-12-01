@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -9,9 +10,10 @@ use serde_json::Value;
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::id::next_id;
 use crate::domain::plugin::UserPlugin;
+use crate::domain::repositories::PluginRepository;
 use crate::infra::persistence::store::RssStore;
 use crate::infra::security::{sha256_hex, validate_remote_url};
-use crate::plugin::render::PluginFeedData;
+use crate::plugin::render::{PluginFeedData, render_atom, render_json_feed, render_rss2};
 use crate::plugin::runtime::{execute_plugin_route, extract_plugin_manifest};
 
 pub use crate::domain::plugin::DEFAULT_MARKET_INDEX_URL;
@@ -80,38 +82,78 @@ pub struct MarketCatalog {
 
 #[derive(Clone)]
 pub struct PluginService {
-    store: RssStore,
+    plugins: Arc<dyn PluginRepository>,
     http: Client,
     allow_private_ips: bool,
 }
 
 impl PluginService {
-    pub fn new(store: RssStore, allow_private_ips: bool) -> DomainResult<Self> {
+    pub fn with_repository(
+        plugins: Arc<dyn PluginRepository>,
+        allow_private_ips: bool,
+    ) -> DomainResult<Self> {
         let http = Client::builder()
             .timeout(Duration::from_secs(15))
             .connect_timeout(Duration::from_secs(8))
             .build()
             .map_err(|e| DomainError::Internal(format!("plugin market http init: {e}")))?;
         Ok(Self {
-            store,
+            plugins,
             http,
             allow_private_ips,
         })
     }
 
+    pub fn new(store: RssStore, allow_private_ips: bool) -> DomainResult<Self> {
+        Self::with_repository(Arc::new(store), allow_private_ips)
+    }
+
+    pub fn render_feed(&self, data: &PluginFeedData, format: &str) -> (String, &'static str) {
+        match format.trim().to_ascii_lowercase().as_str() {
+            "atom" => (render_atom(data, ""), "application/atom+xml; charset=utf-8"),
+            "json" => (
+                render_json_feed(data, ""),
+                "application/feed+json; charset=utf-8",
+            ),
+            _ => (render_rss2(data, ""), "application/rss+xml; charset=utf-8"),
+        }
+    }
+
+    pub fn render_feed_with_self_url(
+        &self,
+        data: &PluginFeedData,
+        format: &str,
+        self_url: &str,
+    ) -> (String, &'static str) {
+        match format.trim().to_ascii_lowercase().as_str() {
+            "atom" => (
+                render_atom(data, self_url),
+                "application/atom+xml; charset=utf-8",
+            ),
+            "json" => (
+                render_json_feed(data, self_url),
+                "application/feed+json; charset=utf-8",
+            ),
+            _ => (
+                render_rss2(data, self_url),
+                "application/rss+xml; charset=utf-8",
+            ),
+        }
+    }
+
     pub async fn list(&self, user_id: i64) -> DomainResult<Vec<UserPlugin>> {
-        self.store.list_plugins(user_id).await
+        self.plugins.list_plugins(user_id).await
     }
 
     pub async fn get(&self, user_id: i64, id: i64) -> DomainResult<UserPlugin> {
-        self.store
+        self.plugins
             .find_plugin_by_id(user_id, id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("plugin {id}")))
     }
 
     pub async fn get_by_slug(&self, user_id: i64, slug: &str) -> DomainResult<UserPlugin> {
-        self.store
+        self.plugins
             .find_plugin_by_slug(user_id, slug)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("plugin '{slug}'")))
@@ -141,7 +183,7 @@ impl PluginService {
         let manifest = extract_plugin_manifest(&code)?;
         let now = Timestamp::now();
         let existing = self
-            .store
+            .plugins
             .find_plugin_by_slug(user_id, &manifest.id)
             .await?;
 
@@ -186,7 +228,7 @@ impl PluginService {
             }
         };
 
-        self.store.upsert_plugin(&plugin).await?;
+        self.plugins.upsert_plugin(&plugin).await?;
         Ok(plugin)
     }
 
@@ -205,12 +247,12 @@ impl PluginService {
             plugin.settings_values = vals;
         }
         plugin.updated_at = Timestamp::now();
-        self.store.upsert_plugin(&plugin).await?;
+        self.plugins.upsert_plugin(&plugin).await?;
         Ok(plugin)
     }
 
     pub async fn delete(&self, user_id: i64, id: i64) -> DomainResult<()> {
-        if !self.store.delete_plugin(user_id, id).await? {
+        if !self.plugins.delete_plugin(user_id, id).await? {
             return Err(DomainError::NotFound(format!("plugin {id}")));
         }
         Ok(())

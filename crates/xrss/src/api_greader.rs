@@ -375,12 +375,7 @@ async fn edit_subscription_handler(
     let add_label = first_param(&pairs, "a").and_then(parse_label_name);
 
     let target_cat_id = if let Some(label) = add_label {
-        match state
-            .rss
-            .store()
-            .find_category_by_title(user.id, label)
-            .await?
-        {
+        match state.rss.find_category_by_title(user.id, label).await? {
             Some(c) => Some(c.id),
             None => Some(state.rss.create_category(user.id, label, false).await?.id),
         }
@@ -495,11 +490,7 @@ async fn build_stream_query(
         } else if let Some(feed_id) = parse_feed_stream_id(s) {
             query.feed_id = Some(feed_id);
         } else if let Some(label) = parse_label_name(s)
-            && let Some(cat) = state
-                .rss
-                .store()
-                .find_category_by_title(user_id, label)
-                .await?
+            && let Some(cat) = state.rss.find_category_by_title(user_id, label).await?
         {
             query.category_id = Some(cat.id);
         }
@@ -650,12 +641,7 @@ async fn mark_all_as_read_handler(
             .mark_all_as_read(user.id, Some(feed_id), None, before)
             .await?;
     } else if let Some(label) = parse_label_name(stream) {
-        if let Some(cat) = state
-            .rss
-            .store()
-            .find_category_by_title(user.id, label)
-            .await?
-        {
+        if let Some(cat) = state.rss.find_category_by_title(user.id, label).await? {
             state
                 .rss
                 .mark_all_as_read(user.id, None, Some(cat.id), before)
@@ -685,12 +671,7 @@ async fn rename_tag_handler(
     let Some(dest) = first_param(&pairs, "dest").and_then(parse_label_name) else {
         return Err(ApiError(DomainError::Validation("missing dest tag".into())));
     };
-    if let Some(cat) = state
-        .rss
-        .store()
-        .find_category_by_title(user.id, src)
-        .await?
-    {
+    if let Some(cat) = state.rss.find_category_by_title(user.id, src).await? {
         state
             .rss
             .update_category(user.id, cat.id, Some(dest.to_string()), None)
@@ -707,11 +688,7 @@ async fn disable_tag_handler(
 ) -> ApiResult<&'static str> {
     let pairs = combined_params(raw_query.as_deref(), &body);
     if let Some(label) = first_param(&pairs, "s").and_then(parse_label_name)
-        && let Some(cat) = state
-            .rss
-            .store()
-            .find_category_by_title(user.id, label)
-            .await?
+        && let Some(cat) = state.rss.find_category_by_title(user.id, label).await?
     {
         let _ = state.rss.delete_category(user.id, cat.id).await;
     }

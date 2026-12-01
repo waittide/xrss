@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use jiff::{SignedDuration, Timestamp};
 use tracing::warn;
@@ -6,6 +7,9 @@ use tracing::warn;
 use crate::application::plugin::PluginService;
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::id::next_id;
+use crate::domain::repositories::{
+    CategoryRepository, EntryRepository, FeedRepository, PluginRepository, UserRepository,
+};
 use crate::domain::rss::{
     Category, CreateFeedInput, DiscoveredFeed, Enclosure, Entry, EntryPage, EntryQuery,
     EntryStatus, EntryWithFeed, Feed, FeedCounters, Icon, RefreshSummary, UpdateFeedInput,
@@ -20,34 +24,59 @@ use crate::infra::security::validate_remote_url;
 
 #[derive(Clone)]
 pub struct RssService {
-    store: RssStore,
+    users: Arc<dyn UserRepository>,
+    categories: Arc<dyn CategoryRepository>,
+    feeds: Arc<dyn FeedRepository>,
+    entries: Arc<dyn EntryRepository>,
     fetcher: FeedFetcher,
     plugins: PluginService,
     polling_interval_secs: i64,
 }
 
 impl RssService {
-    pub fn new(
-        store: RssStore,
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_repositories(
+        users: Arc<dyn UserRepository>,
+        categories: Arc<dyn CategoryRepository>,
+        feeds: Arc<dyn FeedRepository>,
+        entries: Arc<dyn EntryRepository>,
+        plugins: PluginService,
         allow_private_ips: bool,
         polling_interval_secs: u64,
     ) -> DomainResult<Self> {
         let fetcher = FeedFetcher::new(allow_private_ips)?;
-        let plugins = PluginService::new(store.clone(), allow_private_ips)?;
         Ok(Self {
-            store,
+            users,
+            categories,
+            feeds,
+            entries,
             fetcher,
             plugins,
             polling_interval_secs: polling_interval_secs.max(60) as i64,
         })
     }
 
-    pub fn plugins(&self) -> &PluginService {
-        &self.plugins
+    pub fn new(
+        store: RssStore,
+        allow_private_ips: bool,
+        polling_interval_secs: u64,
+    ) -> DomainResult<Self> {
+        let shared = Arc::new(store);
+        let plugin_repo: Arc<dyn PluginRepository> = shared.clone();
+        let plugins = PluginService::with_repository(plugin_repo, allow_private_ips)?;
+        Self::with_repositories(
+            shared.clone(),
+            shared.clone(),
+            shared.clone(),
+            shared,
+            plugins,
+            allow_private_ips,
+            polling_interval_secs,
+        )
     }
 
-    pub fn store(&self) -> &RssStore {
-        &self.store
+    pub fn plugins(&self) -> &PluginService {
+        &self.plugins
     }
 
     // -------------------------------------------------------------------------
@@ -55,11 +84,19 @@ impl RssService {
     // -------------------------------------------------------------------------
 
     pub async fn list_categories(&self, user_id: i64) -> DomainResult<Vec<Category>> {
-        self.store.list_categories(user_id).await
+        self.categories.list_categories(user_id).await
+    }
+
+    pub async fn find_category_by_title(
+        &self,
+        user_id: i64,
+        title: &str,
+    ) -> DomainResult<Option<Category>> {
+        self.categories.find_category_by_title(user_id, title).await
     }
 
     pub async fn ensure_default_category(&self, user_id: i64) -> DomainResult<Category> {
-        let categories = self.store.list_categories(user_id).await?;
+        let categories = self.categories.list_categories(user_id).await?;
         if let Some(first) = categories.into_iter().next() {
             return Ok(first);
         }
@@ -79,7 +116,7 @@ impl RssService {
             ));
         }
         if self
-            .store
+            .categories
             .find_category_by_title(user_id, title)
             .await?
             .is_some()
@@ -97,7 +134,7 @@ impl RssService {
             created_at: now,
             updated_at: now,
         };
-        self.store.insert_category(&cat).await?;
+        self.categories.insert_category(&cat).await?;
         Ok(cat)
     }
 
@@ -109,7 +146,7 @@ impl RssService {
         hide_globally: Option<bool>,
     ) -> DomainResult<Category> {
         let mut cat = self
-            .store
+            .categories
             .find_category_by_id(user_id, category_id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("category {category_id}")))?;
@@ -121,7 +158,10 @@ impl RssService {
                     "category title cannot be empty".into(),
                 ));
             }
-            if let Some(conflict) = self.store.find_category_by_title(user_id, trimmed).await?
+            if let Some(conflict) = self
+                .categories
+                .find_category_by_title(user_id, trimmed)
+                .await?
                 && conflict.id != cat.id
             {
                 return Err(DomainError::Conflict(format!(
@@ -134,12 +174,12 @@ impl RssService {
             cat.hide_globally = hide;
         }
         cat.updated_at = Timestamp::now();
-        self.store.update_category(&cat).await?;
+        self.categories.update_category(&cat).await?;
         Ok(cat)
     }
 
     pub async fn delete_category(&self, user_id: i64, category_id: i64) -> DomainResult<()> {
-        let categories = self.store.list_categories(user_id).await?;
+        let categories = self.categories.list_categories(user_id).await?;
         if categories.len() <= 1 {
             return Err(DomainError::Validation(
                 "cannot delete the only remaining category".into(),
@@ -150,15 +190,19 @@ impl RssService {
             .find(|c| c.id != category_id)
             .ok_or_else(|| DomainError::NotFound(format!("category {category_id}")))?;
         let feeds = self
-            .store
+            .feeds
             .list_feeds_by_category(user_id, category_id)
             .await?;
         for mut feed in feeds {
             feed.category_id = fallback.id;
             feed.updated_at = Timestamp::now();
-            self.store.update_feed(&feed).await?;
+            self.feeds.update_feed(&feed).await?;
         }
-        if !self.store.delete_category(user_id, category_id).await? {
+        if !self
+            .categories
+            .delete_category(user_id, category_id)
+            .await?
+        {
             return Err(DomainError::NotFound(format!("category {category_id}")));
         }
         Ok(())
@@ -173,7 +217,7 @@ impl RssService {
     }
 
     pub async fn list_feeds(&self, user_id: i64) -> DomainResult<Vec<Feed>> {
-        self.store.list_feeds(user_id).await
+        self.feeds.list_feeds(user_id).await
     }
 
     pub async fn list_feeds_by_category(
@@ -181,13 +225,13 @@ impl RssService {
         user_id: i64,
         category_id: i64,
     ) -> DomainResult<Vec<Feed>> {
-        self.store
+        self.feeds
             .list_feeds_by_category(user_id, category_id)
             .await
     }
 
     pub async fn get_feed(&self, user_id: i64, feed_id: i64) -> DomainResult<Feed> {
-        self.store
+        self.feeds
             .find_feed_by_id(user_id, feed_id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("feed {feed_id}")))
@@ -201,7 +245,7 @@ impl RssService {
 
         let category_id = match input.category_id {
             Some(cid) => {
-                self.store
+                self.categories
                     .find_category_by_id(user_id, cid)
                     .await?
                     .ok_or_else(|| DomainError::NotFound(format!("category {cid}")))?;
@@ -264,7 +308,7 @@ impl RssService {
         };
 
         if self
-            .store
+            .feeds
             .find_feed_by_url(user_id, &final_url)
             .await?
             .is_some()
@@ -315,7 +359,7 @@ impl RssService {
             updated_at: now,
         };
 
-        self.store.insert_feed(&feed).await?;
+        self.feeds.insert_feed(&feed).await?;
         let _ = self
             .ingest_parsed_entries(&feed, &parsed.entries, now)
             .await?;
@@ -330,7 +374,7 @@ impl RssService {
     ) -> DomainResult<Feed> {
         let mut feed = self.get_feed(user_id, feed_id).await?;
         if let Some(cid) = input.category_id {
-            self.store
+            self.categories
                 .find_category_by_id(user_id, cid)
                 .await?
                 .ok_or_else(|| DomainError::NotFound(format!("category {cid}")))?;
@@ -388,12 +432,12 @@ impl RssService {
             feed.hide_globally = v;
         }
         feed.updated_at = Timestamp::now();
-        self.store.update_feed(&feed).await?;
+        self.feeds.update_feed(&feed).await?;
         Ok(feed)
     }
 
     pub async fn delete_feed(&self, user_id: i64, feed_id: i64) -> DomainResult<()> {
-        if !self.store.delete_feed(user_id, feed_id).await? {
+        if !self.feeds.delete_feed(user_id, feed_id).await? {
             return Err(DomainError::NotFound(format!("feed {feed_id}")));
         }
         Ok(())
@@ -433,13 +477,8 @@ impl RssService {
 
         match fetch_res {
             Ok(FetchOutcome::NotModified) => {
-                feed.checked_at = Some(now);
-                feed.next_check_at =
-                    Some(now + SignedDuration::from_secs(self.polling_interval_secs));
-                feed.parsing_error_message.clear();
-                feed.parsing_error_count = 0;
-                feed.updated_at = now;
-                self.store.update_feed(&feed).await?;
+                feed.record_fetch_not_modified(now, self.polling_interval_secs);
+                self.feeds.update_feed(&feed).await?;
                 Ok(0)
             }
             Ok(FetchOutcome::Updated {
@@ -463,15 +502,13 @@ impl RssService {
                 if feed.description.is_empty() {
                     feed.description = parsed.description;
                 }
-                feed.checked_at = Some(now);
-                feed.next_check_at =
-                    Some(now + SignedDuration::from_secs(self.polling_interval_secs));
-                feed.etag_header = etag;
-                feed.last_modified_header = last_modified;
-                feed.parsing_error_message.clear();
-                feed.parsing_error_count = 0;
-                feed.updated_at = now;
-                self.store.update_feed(&feed).await?;
+                feed.record_fetch_success(
+                    Some(etag),
+                    Some(last_modified),
+                    now,
+                    self.polling_interval_secs,
+                );
+                self.feeds.update_feed(&feed).await?;
                 Ok(inserted)
             }
             Err(err) => {
@@ -483,14 +520,14 @@ impl RssService {
                     now + SignedDuration::from_secs(self.polling_interval_secs * backoff_mult),
                 );
                 feed.updated_at = now;
-                let _ = self.store.update_feed(&feed).await;
+                let _ = self.feeds.update_feed(&feed).await;
                 Err(err)
             }
         }
     }
 
     pub async fn refresh_all_feeds(&self, user_id: i64) -> DomainResult<RefreshSummary> {
-        let feeds = self.store.list_feeds(user_id).await?;
+        let feeds = self.feeds.list_feeds(user_id).await?;
         Ok(self.refresh_feed_batch(feeds).await)
     }
 
@@ -500,7 +537,7 @@ impl RssService {
         category_id: i64,
     ) -> DomainResult<RefreshSummary> {
         let feeds = self
-            .store
+            .feeds
             .list_feeds_by_category(user_id, category_id)
             .await?;
         Ok(self.refresh_feed_batch(feeds).await)
@@ -509,7 +546,7 @@ impl RssService {
     pub async fn refresh_due_feeds_global(&self) -> DomainResult<RefreshSummary> {
         let now = Timestamp::now();
         let due: Vec<Feed> = self
-            .store
+            .feeds
             .list_all_enabled_feeds()
             .await?
             .into_iter()
@@ -551,7 +588,7 @@ impl RssService {
     ) -> DomainResult<usize> {
         let user_id = feed.user_id;
         let feed_id = feed.id;
-        let (default_wpm, cjk_cpm) = match self.store.find_user_by_id(user_id).await? {
+        let (default_wpm, cjk_cpm) = match self.users.find_user_by_id(user_id).await? {
             Some(u) => (
                 u.preferences.default_reading_speed,
                 u.preferences.cjk_reading_speed,
@@ -572,7 +609,7 @@ impl RssService {
                 continue;
             }
             if self
-                .store
+                .entries
                 .find_entry_by_feed_hash(feed_id, &pe.hash)
                 .await?
                 .is_some()
@@ -635,7 +672,7 @@ impl RssService {
                 tags: pe.tags.clone(),
                 enclosures,
             };
-            self.store.insert_entry(&entry).await?;
+            self.entries.insert_entry(&entry).await?;
             inserted += 1;
         }
         Ok(inserted)
@@ -667,7 +704,7 @@ impl RssService {
         ewf.entry.reading_time = reading_time;
         if update_content {
             ewf.entry.changed_at = Timestamp::now();
-            self.store.update_entry(&ewf.entry).await?;
+            self.entries.update_entry(&ewf.entry).await?;
         }
         Ok(ewf)
     }
@@ -677,13 +714,13 @@ impl RssService {
     }
 
     pub async fn list_user_icons(&self, user_id: i64) -> DomainResult<Vec<Icon>> {
-        let feeds = self.store.list_feeds(user_id).await?;
+        let feeds = self.feeds.list_feeds(user_id).await?;
         let mut seen = std::collections::HashSet::new();
         let mut icons = Vec::new();
         for f in feeds {
             if let Some(icon_id) = f.icon_id
                 && seen.insert(icon_id)
-                && let Some(icon) = self.store.find_icon_by_id(icon_id).await?
+                && let Some(icon) = self.feeds.find_icon_by_id(icon_id).await?
             {
                 icons.push(icon);
             }
@@ -700,7 +737,7 @@ impl RssService {
             content_base64: fetched.content_base64,
             created_at: Timestamp::now(),
         };
-        self.store.upsert_icon(&icon).await.ok().map(|i| i.id)
+        self.feeds.upsert_icon(&icon).await.ok().map(|i| i.id)
     }
 
     // -------------------------------------------------------------------------
@@ -708,11 +745,11 @@ impl RssService {
     // -------------------------------------------------------------------------
 
     pub async fn query_entries(&self, user_id: i64, query: &EntryQuery) -> DomainResult<EntryPage> {
-        self.store.query_entries(user_id, query).await
+        self.entries.query_entries(user_id, query).await
     }
 
     pub async fn get_entry(&self, user_id: i64, entry_id: i64) -> DomainResult<EntryWithFeed> {
-        self.store
+        self.entries
             .find_entry_by_id(user_id, entry_id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("entry {entry_id}")))
@@ -724,16 +761,15 @@ impl RssService {
         entry_ids: &[i64],
         status: EntryStatus,
     ) -> DomainResult<usize> {
-        self.store
+        self.entries
             .update_entries_status(user_id, entry_ids, status, Timestamp::now())
             .await
     }
 
     pub async fn toggle_starred(&self, user_id: i64, entry_id: i64) -> DomainResult<EntryWithFeed> {
         let mut ewf = self.get_entry(user_id, entry_id).await?;
-        ewf.entry.starred = !ewf.entry.starred;
-        ewf.entry.changed_at = Timestamp::now();
-        self.store.update_entry(&ewf.entry).await?;
+        ewf.entry.toggle_starred(Timestamp::now());
+        self.entries.update_entry(&ewf.entry).await?;
         Ok(ewf)
     }
 
@@ -746,7 +782,7 @@ impl RssService {
         let mut ewf = self.get_entry(user_id, entry_id).await?;
         ewf.entry.starred = starred;
         ewf.entry.changed_at = Timestamp::now();
-        self.store.update_entry(&ewf.entry).await?;
+        self.entries.update_entry(&ewf.entry).await?;
         Ok(ewf)
     }
 
@@ -769,7 +805,7 @@ impl RssService {
             ewf.entry.reading_time = estimate_reading_time(&ewf.entry.content, 265, 500);
         }
         ewf.entry.changed_at = Timestamp::now();
-        self.store.update_entry(&ewf.entry).await?;
+        self.entries.update_entry(&ewf.entry).await?;
         Ok(ewf)
     }
 
@@ -780,21 +816,21 @@ impl RssService {
         category_id: Option<i64>,
         before: Option<Timestamp>,
     ) -> DomainResult<usize> {
-        self.store
+        self.entries
             .mark_all_as_read(user_id, feed_id, category_id, before, Timestamp::now())
             .await
     }
 
     pub async fn flush_history(&self, user_id: i64) -> DomainResult<usize> {
-        self.store.flush_history(user_id, Timestamp::now()).await
+        self.entries.flush_history(user_id, Timestamp::now()).await
     }
 
     pub async fn feed_counters(&self, user_id: i64) -> DomainResult<FeedCounters> {
-        self.store.feed_counters(user_id).await
+        self.entries.feed_counters(user_id).await
     }
 
     pub async fn get_icon(&self, icon_id: i64) -> DomainResult<Icon> {
-        self.store
+        self.feeds
             .find_icon_by_id(icon_id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("icon {icon_id}")))
@@ -809,7 +845,7 @@ impl RssService {
     }
 
     pub async fn get_enclosure(&self, user_id: i64, enclosure_id: i64) -> DomainResult<Enclosure> {
-        self.store
+        self.entries
             .find_enclosure_by_id(user_id, enclosure_id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("enclosure {enclosure_id}")))
@@ -821,14 +857,14 @@ impl RssService {
         enclosure_id: i64,
         progression: i64,
     ) -> DomainResult<()> {
-        self.store
+        self.entries
             .update_enclosure_progression(user_id, enclosure_id, progression.max(0))
             .await
     }
 
     pub async fn export_opml(&self, user_id: i64) -> DomainResult<String> {
-        let categories = self.store.list_categories(user_id).await?;
-        let feeds = self.store.list_feeds(user_id).await?;
+        let categories = self.categories.list_categories(user_id).await?;
+        let feeds = self.feeds.list_feeds(user_id).await?;
         Ok(export_opml(&categories, &feeds))
     }
 
@@ -849,7 +885,7 @@ impl RssService {
                 continue;
             }
             if self
-                .store
+                .feeds
                 .find_feed_by_url(user_id, &sub.feed_url)
                 .await?
                 .is_some()
@@ -857,7 +893,7 @@ impl RssService {
                 continue;
             }
             let category = match self
-                .store
+                .categories
                 .find_category_by_title(user_id, &sub.category)
                 .await?
             {
@@ -897,7 +933,7 @@ impl RssService {
                 created_at: now,
                 updated_at: now,
             };
-            self.store.insert_feed(&feed).await?;
+            self.feeds.insert_feed(&feed).await?;
             imported += 1;
         }
         Ok(imported)

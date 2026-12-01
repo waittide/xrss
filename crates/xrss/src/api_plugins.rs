@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use xrss_core::DomainError;
 use xrss_core::application::auth::UpdateUserInput;
 use xrss_core::application::plugin::DEFAULT_MARKET_INDEX_URL;
-use xrss_core::plugin::render::{render_atom, render_json_feed, render_rss2};
 
 use crate::AppState;
 use crate::auth_extract::{AUTH_COOKIE_NAME, AuthUser};
@@ -50,7 +49,7 @@ async fn list_plugins_handler(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,
 ) -> ApiResult<Json<Value>> {
-    let plugins = state.rss.plugins().list(user.id).await?;
+    let plugins = state.plugins.list(user.id).await?;
     Ok(Json(json!({
         "default_market_url": DEFAULT_MARKET_INDEX_URL,
         "plugins": plugins,
@@ -70,8 +69,7 @@ async fn save_plugin_handler(
     Json(body): Json<SavePluginPayload>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let plugin = state
-        .rss
-        .plugins()
+        .plugins
         .save_code(user.id, body.code, body.source_url, body.sha256.as_deref())
         .await?;
     Ok((StatusCode::CREATED, Json(json!(plugin))))
@@ -82,7 +80,7 @@ async fn get_plugin_handler(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
-    let plugin = state.rss.plugins().get(user.id, id).await?;
+    let plugin = state.plugins.get(user.id, id).await?;
     Ok(Json(json!(plugin)))
 }
 
@@ -99,8 +97,7 @@ async fn update_plugin_handler(
     Json(body): Json<UpdatePluginPayload>,
 ) -> ApiResult<Json<Value>> {
     let plugin = state
-        .rss
-        .plugins()
+        .plugins
         .update_meta(user.id, id, body.enabled, body.settings_values)
         .await?;
     Ok(Json(json!(plugin)))
@@ -111,7 +108,7 @@ async fn delete_plugin_handler(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    state.rss.plugins().delete(user.id, id).await?;
+    state.plugins.delete(user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -128,10 +125,9 @@ async fn test_plugin_handler(
     Path(id): Path<i64>,
     Json(body): Json<TestPluginPayload>,
 ) -> ApiResult<Json<Value>> {
-    let plugin = state.rss.plugins().get(user.id, id).await?;
+    let plugin = state.plugins.get(user.id, id).await?;
     let data = state
-        .rss
-        .plugins()
+        .plugins
         .execute_route(user.id, &plugin.plugin_id, &body.route_path, body.query)
         .await?;
     Ok(Json(json!(data)))
@@ -154,7 +150,7 @@ async fn update_markets_handler(
     State(state): State<AppState>,
     Json(body): Json<UpdateMarketsPayload>,
 ) -> ApiResult<Json<Value>> {
-    let normalized = state.rss.plugins().validate_market_urls(&body.repos)?;
+    let normalized = state.plugins.validate_market_urls(&body.repos)?;
     let mut prefs = user.preferences;
     prefs.plugin_markets = normalized.clone();
     state
@@ -191,7 +187,7 @@ async fn market_index_handler(
         Some(single) => vec![single.to_string()],
         None => user.preferences.plugin_markets,
     };
-    let catalog = state.rss.plugins().fetch_market_catalog(&urls).await;
+    let catalog = state.plugins.fetch_market_catalog(&urls).await;
     Ok(Json(json!(catalog)))
 }
 
@@ -207,8 +203,7 @@ async fn market_install_handler(
     Json(body): Json<InstallMarketPayload>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let plugin = state
-        .rss
-        .plugins()
+        .plugins
         .install_from_url(user.id, &body.download_url, body.sha256.as_deref())
         .await?;
     Ok((StatusCode::CREATED, Json(json!(plugin))))
@@ -332,26 +327,14 @@ async fn serve_hub_route(
     query_map.remove("token");
 
     let data = state
-        .rss
-        .plugins()
+        .plugins
         .execute_route(user.id, plugin_slug, route_path, query_map)
         .await?;
 
     let self_url = uri.to_string();
-    let (body, ct) = match format.as_str() {
-        "atom" => (
-            render_atom(&data, &self_url),
-            "application/atom+xml; charset=utf-8",
-        ),
-        "json" => (
-            render_json_feed(&data, &self_url),
-            "application/feed+json; charset=utf-8",
-        ),
-        _ => (
-            render_rss2(&data, &self_url),
-            "application/rss+xml; charset=utf-8",
-        ),
-    };
+    let (body, ct) = state
+        .plugins
+        .render_feed_with_self_url(&data, &format, &self_url);
 
     let mut res = body.into_response();
     res.headers_mut()

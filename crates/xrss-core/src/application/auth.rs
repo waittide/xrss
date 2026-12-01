@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use jiff::Timestamp;
 
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::id::next_id;
+use crate::domain::repositories::{CategoryRepository, UserRepository};
 use crate::domain::rss::Category;
 use crate::domain::user::{ApiKey, User, UserPreferences, UserRole};
 use crate::infra::persistence::store::RssStore;
@@ -21,23 +24,35 @@ pub struct UpdateUserInput {
 
 #[derive(Clone)]
 pub struct AuthService {
-    store: RssStore,
+    users: Arc<dyn UserRepository>,
+    categories: Arc<dyn CategoryRepository>,
     passwords: PasswordService,
     jwt: JwtTokenService,
 }
 
 impl AuthService {
-    pub fn new(store: RssStore, secret: &str, jwt_ttl_secs: u64) -> DomainResult<Self> {
+    pub fn with_repositories(
+        users: Arc<dyn UserRepository>,
+        categories: Arc<dyn CategoryRepository>,
+        secret: &str,
+        jwt_ttl_secs: u64,
+    ) -> DomainResult<Self> {
         let jwt = JwtTokenService::try_new(secret, jwt_ttl_secs)?;
         Ok(Self {
-            store,
+            users,
+            categories,
             passwords: PasswordService::default(),
             jwt,
         })
     }
 
+    pub fn new(store: RssStore, secret: &str, jwt_ttl_secs: u64) -> DomainResult<Self> {
+        let shared = Arc::new(store);
+        Self::with_repositories(shared.clone(), shared, secret, jwt_ttl_secs)
+    }
+
     pub async fn needs_setup(&self) -> DomainResult<bool> {
-        Ok(self.store.count_users().await? == 0)
+        Ok(self.users.count_users().await? == 0)
     }
 
     pub async fn setup_admin(
@@ -46,7 +61,7 @@ impl AuthService {
         password: &str,
         display_name: Option<&str>,
     ) -> DomainResult<(User, String)> {
-        if self.store.count_users().await? > 0 {
+        if self.users.count_users().await? > 0 {
             return Err(DomainError::Conflict(
                 "server is already initialized".into(),
             ));
@@ -87,7 +102,7 @@ impl AuthService {
                 "password must be at least 6 characters".into(),
             ));
         }
-        if self.store.find_user_by_username(username).await?.is_some() {
+        if self.users.find_user_by_username(username).await?.is_some() {
             return Err(DomainError::Conflict(format!(
                 "username '{username}' already exists"
             )));
@@ -115,7 +130,7 @@ impl AuthService {
             created_at: now,
             updated_at: now,
         };
-        self.store.insert_user(&user).await?;
+        self.users.insert_user(&user).await?;
 
         // Create default "All" category (matching Miniflux convention).
         let default_cat = Category {
@@ -126,7 +141,7 @@ impl AuthService {
             created_at: now,
             updated_at: now,
         };
-        self.store.insert_category(&default_cat).await?;
+        self.categories.insert_category(&default_cat).await?;
 
         Ok(user)
     }
@@ -136,7 +151,7 @@ impl AuthService {
         let now = Timestamp::now();
         user.last_login_at = Some(now);
         user.updated_at = now;
-        let _ = self.store.update_user(&user).await;
+        let _ = self.users.update_user(&user).await;
         let token = self.jwt.issue(user.id, &user.username, user.role)?;
         Ok((user, token))
     }
@@ -144,7 +159,7 @@ impl AuthService {
     pub async fn authenticate_jwt(&self, token: &str) -> DomainResult<User> {
         let claims = self.jwt.verify(token)?;
         let user = self
-            .store
+            .users
             .find_user_by_id(claims.user_id)
             .await?
             .ok_or_else(|| DomainError::Unauthorized("user not found".into()))?;
@@ -156,7 +171,7 @@ impl AuthService {
 
     pub async fn authenticate_basic(&self, username: &str, password: &str) -> DomainResult<User> {
         let user = self
-            .store
+            .users
             .find_user_by_username(username.trim())
             .await?
             .ok_or_else(|| DomainError::Unauthorized("invalid credentials".into()))?;
@@ -171,12 +186,12 @@ impl AuthService {
 
     pub async fn authenticate_api_key(&self, token: &str) -> DomainResult<User> {
         let key = self
-            .store
+            .users
             .find_api_key_by_token(token.trim())
             .await?
             .ok_or_else(|| DomainError::Unauthorized("invalid API key".into()))?;
         let user = self
-            .store
+            .users
             .find_user_by_id(key.user_id)
             .await?
             .ok_or_else(|| DomainError::Unauthorized("user not found".into()))?;
@@ -184,7 +199,7 @@ impl AuthService {
             return Err(DomainError::Unauthorized("user is disabled".into()));
         }
         let _ = self
-            .store
+            .users
             .touch_api_key_last_used(key.id, Timestamp::now())
             .await;
         Ok(user)
@@ -192,7 +207,7 @@ impl AuthService {
 
     pub async fn authenticate_fever(&self, fever_key: &str) -> DomainResult<User> {
         let user = self
-            .store
+            .users
             .find_user_by_fever_key(fever_key.trim())
             .await?
             .ok_or_else(|| DomainError::Unauthorized("invalid Fever API key".into()))?;
@@ -226,20 +241,20 @@ impl AuthService {
     }
 
     pub async fn list_users(&self) -> DomainResult<Vec<User>> {
-        self.store.list_users().await
+        self.users.list_users().await
     }
 
     pub async fn get_user_by_id(&self, id: i64) -> DomainResult<Option<User>> {
-        self.store.find_user_by_id(id).await
+        self.users.find_user_by_id(id).await
     }
 
     pub async fn get_user_by_username(&self, username: &str) -> DomainResult<Option<User>> {
-        self.store.find_user_by_username(username).await
+        self.users.find_user_by_username(username).await
     }
 
     pub async fn update_user(&self, user_id: i64, input: UpdateUserInput) -> DomainResult<User> {
         let mut user = self
-            .store
+            .users
             .find_user_by_id(user_id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("user {user_id}")))?;
@@ -252,7 +267,7 @@ impl AuthService {
                 ));
             }
             if trimmed != user.username
-                && self.store.find_user_by_username(trimmed).await?.is_some()
+                && self.users.find_user_by_username(trimmed).await?.is_some()
             {
                 return Err(DomainError::Conflict(format!(
                     "username '{trimmed}' already exists"
@@ -288,7 +303,7 @@ impl AuthService {
             user.preferences = prefs.normalized();
         }
         user.updated_at = Timestamp::now();
-        self.store.update_user(&user).await?;
+        self.users.update_user(&user).await?;
         Ok(user)
     }
 
@@ -299,13 +314,13 @@ impl AuthService {
             ));
         }
         let target = self
-            .store
+            .users
             .find_user_by_id(target_id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("user {target_id}")))?;
         if target.is_admin() {
             let admins = self
-                .store
+                .users
                 .list_users()
                 .await?
                 .into_iter()
@@ -317,7 +332,7 @@ impl AuthService {
                 ));
             }
         }
-        self.store.delete_user(target_id).await
+        self.users.delete_user(target_id).await
     }
 
     // -------------------------------------------------------------------------
@@ -325,7 +340,7 @@ impl AuthService {
     // -------------------------------------------------------------------------
 
     pub async fn list_api_keys(&self, user_id: i64) -> DomainResult<Vec<ApiKey>> {
-        self.store.list_api_keys(user_id).await
+        self.users.list_api_keys(user_id).await
     }
 
     pub async fn create_api_key(&self, user_id: i64, description: &str) -> DomainResult<ApiKey> {
@@ -335,7 +350,7 @@ impl AuthService {
                 "API key description cannot be empty".into(),
             ));
         }
-        let existing = self.store.list_api_keys(user_id).await?;
+        let existing = self.users.list_api_keys(user_id).await?;
         if existing.iter().any(|k| k.description == desc) {
             return Err(DomainError::Conflict(format!(
                 "API key description '{desc}' already exists"
@@ -349,12 +364,12 @@ impl AuthService {
             last_used_at: None,
             created_at: Timestamp::now(),
         };
-        self.store.insert_api_key(&key).await?;
+        self.users.insert_api_key(&key).await?;
         Ok(key)
     }
 
     pub async fn delete_api_key(&self, user_id: i64, key_id: i64) -> DomainResult<()> {
-        if !self.store.delete_api_key(user_id, key_id).await? {
+        if !self.users.delete_api_key(user_id, key_id).await? {
             return Err(DomainError::NotFound(format!("api key {key_id}")));
         }
         Ok(())
