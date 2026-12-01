@@ -408,7 +408,7 @@ fn is_non_text_font_family(name: &str) -> bool {
 
 fn scan_system_fonts() -> Vec<SystemFontEntry> {
     let mut db = fontdb::Database::new();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         db.load_system_fonts();
     }
@@ -420,6 +420,20 @@ fn scan_system_fonts() -> Vec<SystemFontEntry> {
             "/product/fonts",
             "/system_ext/fonts",
             "/vendor/fonts",
+        ] {
+            let p = Path::new(dir);
+            if p.is_dir() {
+                db.load_fonts_dir(p);
+            }
+        }
+    }
+    #[cfg(target_os = "ios")]
+    {
+        for dir in [
+            "/System/Library/Fonts/Core",
+            "/System/Library/Fonts/CoreAddition",
+            "/System/Library/Fonts/AppFonts",
+            "/System/Library/Fonts/LanguageSupport",
         ] {
             let p = Path::new(dir);
             if p.is_dir() {
@@ -494,9 +508,36 @@ async fn get_cached_system_fonts() -> &'static [SystemFontEntry] {
     SYSTEM_FONTS_CACHE.get_or_init(|| scanned).as_slice()
 }
 
+#[cfg(target_os = "ios")]
+const IOS_BUILTIN_WEBVIEW_FONTS: &[&str] = &[
+    "PingFang SC",
+    "Songti SC",
+    "Kaiti SC",
+    "Heiti SC",
+    "Hiragino Sans",
+    "Avenir Next",
+    "Georgia",
+    "Palatino",
+    "Baskerville",
+    "Helvetica Neue",
+    "Menlo",
+];
+
 async fn system_fonts_handler() -> Json<Value> {
     let entries = get_cached_system_fonts().await;
-    let fonts: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+    #[allow(unused_mut)]
+    let mut fonts: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+    #[cfg(target_os = "ios")]
+    {
+        for &builtin in IOS_BUILTIN_WEBVIEW_FONTS {
+            if !fonts
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(builtin))
+            {
+                fonts.push(builtin);
+            }
+        }
+    }
     let detailed: Vec<Value> = entries
         .iter()
         .map(|e| {
