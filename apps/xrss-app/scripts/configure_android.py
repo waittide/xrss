@@ -146,10 +146,18 @@ import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.util.Locale
 
 class MainActivity : TauriActivity() {{
     private var activeWebView: WebView? = null
+    private var safeTopCss: Float = 0f
+    private var safeRightCss: Float = 0f
+    private var safeBottomCss: Float = 0f
+    private var safeLeftCss: Float = 0f
+
     private val webBackCallback = object : OnBackPressedCallback(false) {{
         override fun handleOnBackPressed() {{
             val wv = activeWebView
@@ -167,23 +175,98 @@ class MainActivity : TauriActivity() {{
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, webBackCallback)
         applyTaskDescriptionIcon(readDesiredIconFromDisk())
+        installWindowInsetsBridge()
     }}
 
     override fun onResume() {{
         super.onResume()
         applyTaskDescriptionIcon(readDesiredIconFromDisk())
+        ViewCompat.requestApplyInsets(window.decorView)
+        scheduleSafeAreaSync()
     }}
 
     override fun onWebViewCreate(webView: WebView) {{
         super.onWebViewCreate(webView)
         activeWebView = webView
         webBackCallback.isEnabled = webView.canGoBack()
+        ViewCompat.requestApplyInsets(window.decorView)
+        scheduleSafeAreaSync()
     }}
 
     override fun onWebViewHistoryChanged(webView: WebView) {{
         super.onWebViewHistoryChanged(webView)
         activeWebView = webView
         webBackCallback.isEnabled = webView.canGoBack()
+        scheduleSafeAreaSync()
+    }}
+
+    private fun installWindowInsetsBridge() {{
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) {{ v, insets ->
+            updateSafeAreaFromInsets(insets)
+            pushSafeAreaInsetsToWebView()
+            ViewCompat.onApplyWindowInsets(v, insets)
+        }}
+        ViewCompat.requestApplyInsets(window.decorView)
+    }}
+
+    private fun updateSafeAreaFromInsets(insets: WindowInsetsCompat) {{
+        val bars = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val density = resources.displayMetrics.density.let {{ if (it > 0f) it else 1f }}
+        safeTopCss = bars.top / density
+        safeRightCss = bars.right / density
+        safeBottomCss = bars.bottom / density
+        safeLeftCss = bars.left / density
+    }}
+
+    private fun refreshSafeAreaFromRootInsets() {{
+        val rootInsets = ViewCompat.getRootWindowInsets(window.decorView) ?: return
+        updateSafeAreaFromInsets(rootInsets)
+    }}
+
+    private fun scheduleSafeAreaSync() {{
+        val wv = activeWebView ?: return
+        refreshSafeAreaFromRootInsets()
+        wv.post {{
+            refreshSafeAreaFromRootInsets()
+            pushSafeAreaInsetsToWebView()
+        }}
+        wv.postDelayed({{
+            refreshSafeAreaFromRootInsets()
+            pushSafeAreaInsetsToWebView()
+        }}, 250L)
+        wv.postDelayed({{
+            refreshSafeAreaFromRootInsets()
+            pushSafeAreaInsetsToWebView()
+        }}, 900L)
+        wv.postDelayed({{
+            refreshSafeAreaFromRootInsets()
+            pushSafeAreaInsetsToWebView()
+        }}, 1800L)
+    }}
+
+    private fun pushSafeAreaInsetsToWebView() {{
+        val wv = activeWebView ?: return
+        val js = String.format(
+            Locale.US,
+            "(function(){{var d=document.documentElement;if(!d||!d.style)return;" +
+                "d.style.setProperty('--host-safe-area-top','%.2fpx');" +
+                "d.style.setProperty('--host-safe-area-right','%.2fpx');" +
+                "d.style.setProperty('--host-safe-area-bottom','%.2fpx');" +
+                "d.style.setProperty('--host-safe-area-left','%.2fpx');}})();",
+            safeTopCss,
+            safeRightCss,
+            safeBottomCss,
+            safeLeftCss,
+        )
+        wv.post {{
+            try {{
+                wv.evaluateJavascript(js, null)
+            }} catch (_: Throwable) {{
+                // ignore if webview is tearing down
+            }}
+        }}
     }}
 
     override fun onStop() {{
