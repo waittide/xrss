@@ -502,7 +502,7 @@ function onScrollMouseUp(): void {
         <!-- Groups Section Header -->
         <div
           v-if="orderedCategories.length"
-          class="flex items-center justify-between min-h-10 px-2.5 pt-2 sm:pt-1"
+          class="flex items-center justify-between h-10 px-2.5 mt-2 sm:mt-1"
         >
           <span class="text-label-large text-primary font-medium tracking-wide">订阅源</span>
           <div class="flex items-center gap-1">
