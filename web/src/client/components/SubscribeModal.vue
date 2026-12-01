@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { LuCompass, LuDownload, LuUpload } from 'vue-icons-plus/lu'
-import { MdButton, MdChip, MdDialog, MdSelect, MdTextField } from '@/components/ui'
+import { computed, ref, watch } from 'vue'
+import { LuCheck, LuCompass, LuDownload, LuPlus, LuUpload, LuX } from 'vue-icons-plus/lu'
+import { MdButton, MdChip, MdDialog, MdTextField } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type ClientDiscoveredFeedDto } from '../api'
 import { useClientStore } from '../stores/client'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
 }>()
 
@@ -26,12 +26,46 @@ const discovered = ref<ClientDiscoveredFeedDto[]>([])
 const submitting = ref(false)
 const opmlText = ref('')
 
+const creatingGroup = ref(false)
+const newGroupTitle = ref('')
+const creatingGroupBusy = ref(false)
+
 const isLocal = computed(() => client.activeAccount?.kind === 'local')
+const canCreateGroup = computed(() => client.activeAccount?.kind !== 'fever')
 const categories = computed(() => client.sidebar.categories)
-const categoryOptions = computed(() => [
-  { value: '', label: '默认分组' },
-  ...categories.value.map((c) => ({ value: c.id, label: c.title })),
-])
+
+function syncDefaultCategory(forceFirst = false): void {
+  const firstId = categories.value[0]?.id ?? ''
+  if (!firstId) {
+    categoryId.value = ''
+    return
+  }
+  if (forceFirst || !categories.value.some((c) => c.id === categoryId.value)) {
+    categoryId.value = firstId
+  }
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) {
+      tab.value = 'feed'
+      creatingGroup.value = false
+      newGroupTitle.value = ''
+      syncDefaultCategory(true)
+    }
+  },
+)
+
+watch(
+  categories,
+  () => {
+    if (props.open) {
+      syncDefaultCategory(false)
+    }
+  },
+  { deep: false },
+)
 
 async function handleDiscover(): Promise<void> {
   if (!url.value.trim()) return
@@ -39,8 +73,8 @@ async function handleDiscover(): Promise<void> {
   try {
     discovered.value = await clientApi.discoverFeeds(client.activeAccountId, url.value.trim())
     if (discovered.value.length === 1) {
-      url.value = discovered.value[0].url
-      if (!title.value) title.value = discovered.value[0].title
+      url.value = discovered.value[0]!.url
+      if (!title.value) title.value = discovered.value[0]!.title
     }
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
@@ -54,13 +88,32 @@ function pickDiscovered(item: ClientDiscoveredFeedDto): void {
   title.value = item.title
 }
 
+async function handleCreateGroup(): Promise<void> {
+  const clean = newGroupTitle.value.trim()
+  if (!clean) return
+  creatingGroupBusy.value = true
+  try {
+    const created = await clientApi.createCategory(client.activeAccountId, clean)
+    await client.loadSidebar()
+    categoryId.value = created.id
+    newGroupTitle.value = ''
+    creatingGroup.value = false
+    snackbar.show(`已创建分组「${created.title}」`)
+  } catch (err) {
+    snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    creatingGroupBusy.value = false
+  }
+}
+
 async function handleSubscribe(): Promise<void> {
   if (!url.value.trim()) return
   submitting.value = true
   try {
+    const resolvedCategoryId = categoryId.value || categories.value[0]?.id || undefined
     await clientApi.createFeed(client.activeAccountId, {
       feed_url: url.value.trim(),
-      category_id: categoryId.value || undefined,
+      category_id: resolvedCategoryId,
       title: title.value.trim() || undefined,
     })
     await Promise.all([client.loadSidebar(), client.loadEntries()])
@@ -117,7 +170,7 @@ async function handleExportOpml(): Promise<void> {
 </script>
 
 <template>
-  <MdDialog :open="open" title="订阅管理" @close="emit('close')">
+  <MdDialog :open="open" title="添加订阅" @close="emit('close')">
     <div class="flex flex-col gap-4">
       <div v-if="isLocal" class="flex gap-2">
         <MdChip :selected="tab === 'feed'" @click="tab = 'feed'">添加订阅源</MdChip>
@@ -134,7 +187,7 @@ async function handleExportOpml(): Promise<void> {
           <MdButton
             variant="tonal"
             :loading="discovering"
-            class="shrink-0 h-11"
+            class="shrink-0 h-12"
             @click="handleDiscover"
           >
             <LuCompass class="size-4" />
@@ -142,7 +195,10 @@ async function handleExportOpml(): Promise<void> {
           </MdButton>
         </div>
 
-        <div v-if="discovered.length" class="flex flex-col gap-1 p-2.5 rounded-corner-lg bg-surface-container">
+        <div
+          v-if="discovered.length"
+          class="flex flex-col gap-1 p-2.5 rounded-corner-lg bg-surface-container"
+        >
           <button
             v-for="item in discovered"
             :key="item.url"
@@ -155,12 +211,61 @@ async function handleExportOpml(): Promise<void> {
           </button>
         </div>
 
-        <MdSelect
-          v-if="categories.length"
-          v-model="categoryId"
-          label="分组"
-          :options="categoryOptions"
-        />
+        <!-- ReadYou-style Group Selector (defaults to first sorted category) -->
+        <div v-if="categories.length || canCreateGroup" class="flex flex-col gap-2">
+          <span class="text-label-medium text-on-surface-variant px-1">添加到分组</span>
+          <div class="flex flex-wrap items-center gap-2 max-h-40 overflow-y-auto py-0.5">
+            <MdChip
+              v-for="cat in categories"
+              :key="cat.id"
+              :selected="categoryId === cat.id"
+              @click="categoryId = cat.id"
+            >
+              <LuCheck v-if="categoryId === cat.id" class="size-3.5" />
+              <span>{{ cat.title }}</span>
+            </MdChip>
+            <button
+              v-if="canCreateGroup && !creatingGroup"
+              type="button"
+              title="新建分组"
+              aria-label="新建分组"
+              class="size-8 rounded-corner-full bg-surface-container-highest text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              @click="creatingGroup = true"
+            >
+              <LuPlus class="size-4" />
+            </button>
+          </div>
+
+          <div
+            v-if="creatingGroup"
+            class="flex items-end gap-2 pt-1"
+          >
+            <MdTextField
+              v-model="newGroupTitle"
+              label="新分组名称"
+              placeholder="输入分组名"
+            />
+            <MdButton
+              size="sm"
+              variant="tonal"
+              class="h-12 shrink-0"
+              :loading="creatingGroupBusy"
+              :disabled="!newGroupTitle.trim()"
+              @click="handleCreateGroup"
+            >
+              创建
+            </MdButton>
+            <button
+              type="button"
+              title="取消"
+              aria-label="取消"
+              class="size-10 rounded-corner-full text-on-surface-variant hover:bg-on-surface/8 inline-flex items-center justify-center cursor-pointer shrink-0 mb-1"
+              @click="creatingGroup = false; newGroupTitle = ''"
+            >
+              <LuX class="size-4" />
+            </button>
+          </div>
+        </div>
 
         <MdTextField v-model="title" label="自定义名称（可选）" />
       </template>
