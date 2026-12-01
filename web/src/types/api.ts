@@ -17,6 +17,7 @@ export interface UserPreferences {
   ui_font?: string
   app_icon?: string
   show_title_suffix?: boolean
+  category_order?: string[]
 }
 
 export interface CustomFontDto {

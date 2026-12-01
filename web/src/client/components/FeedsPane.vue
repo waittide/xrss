@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import {
+  LuArrowDown,
+  LuArrowUp,
+  LuArrowUpDown,
+  LuCheck,
   LuCheckCheck,
   LuChevronDown,
   LuChevronRight,
@@ -8,6 +12,7 @@ import {
   LuChevronsDownUp,
   LuChevronsUpDown,
   LuCircleDot,
+  LuGripVertical,
   LuLayers,
   LuMoreVertical,
   LuPlus,
@@ -42,13 +47,36 @@ const client = useClientStore()
 
 const scrollRef = ref<HTMLElement | null>(null)
 const collapsedCats = ref<Record<string, boolean>>({})
+const sortingGroups = ref(false)
+const draggingCatId = ref<string | null>(null)
+const dragOffsetY = ref(0)
+let dragPointerId = -1
+let dragStartY = 0
+let dragDidSwap = false
+const groupCardRefs = new Map<string, HTMLElement>()
+
+function setGroupCardRef(catId: string, el: HTMLElement | null): void {
+  if (el) groupCardRefs.set(catId, el)
+  else groupCardRefs.delete(catId)
+}
+
+watch(
+  () => client.activeAccountId,
+  () => {
+    sortingGroups.value = false
+    draggingCatId.value = null
+    dragOffsetY.value = 0
+  },
+)
 
 const ptr = usePullToRefresh(scrollRef, toRef(props, 'refreshing'), () => emit('refresh'))
 
+const orderedCategories = computed(() => client.orderedCategories)
+
 const allGroupsCollapsed = computed(
   () =>
-    client.sidebar.categories.length > 0 &&
-    client.sidebar.categories.every((c) => Boolean(collapsedCats.value[c.id])),
+    orderedCategories.value.length > 0 &&
+    orderedCategories.value.every((c) => Boolean(collapsedCats.value[c.id])),
 )
 
 const bannerMeta = computed(() => {
@@ -104,10 +132,85 @@ function scrollToTop(): void {
 function toggleAllGroups(): void {
   const nextCollapsed = !allGroupsCollapsed.value
   const map: Record<string, boolean> = {}
-  for (const c of client.sidebar.categories) {
+  for (const c of orderedCategories.value) {
     map[c.id] = nextCollapsed
   }
   collapsedCats.value = map
+}
+
+function toggleSortingGroups(): void {
+  sortingGroups.value = !sortingGroups.value
+  draggingCatId.value = null
+  dragOffsetY.value = 0
+}
+
+function moveCategory(fromIdx: number, toIdx: number, persist = true): void {
+  const list = orderedCategories.value.map((c) => c.id)
+  if (fromIdx < 0 || toIdx < 0 || fromIdx >= list.length || toIdx >= list.length || fromIdx === toIdx) {
+    return
+  }
+  const [moved] = list.splice(fromIdx, 1)
+  if (!moved) return
+  list.splice(toIdx, 0, moved)
+  client.setCategoryOrder(list, persist)
+}
+
+function onDragHandlePointerDown(catId: string, e: PointerEvent): void {
+  if (!sortingGroups.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)
+  draggingCatId.value = catId
+  dragPointerId = e.pointerId
+  dragStartY = e.clientY
+  dragOffsetY.value = 0
+  dragDidSwap = false
+}
+
+function onDragHandlePointerMove(e: PointerEvent): void {
+  if (!draggingCatId.value || e.pointerId !== dragPointerId) return
+  e.preventDefault()
+  dragOffsetY.value = e.clientY - dragStartY
+  const cats = orderedCategories.value
+  const idx = cats.findIndex((c) => c.id === draggingCatId.value)
+  if (idx === -1) return
+
+  if (idx > 0) {
+    const prev = cats[idx - 1]!
+    const prevRect = groupCardRefs.get(prev.id)?.getBoundingClientRect()
+    if (prevRect && e.clientY < prevRect.top + prevRect.height * 0.55) {
+      moveCategory(idx, idx - 1, false)
+      dragDidSwap = true
+      dragStartY -= prevRect.height + 14
+      dragOffsetY.value = e.clientY - dragStartY
+      return
+    }
+  }
+  if (idx < cats.length - 1) {
+    const next = cats[idx + 1]!
+    const nextRect = groupCardRefs.get(next.id)?.getBoundingClientRect()
+    if (nextRect && e.clientY > nextRect.top + nextRect.height * 0.45) {
+      moveCategory(idx, idx + 1, false)
+      dragDidSwap = true
+      dragStartY += nextRect.height + 14
+      dragOffsetY.value = e.clientY - dragStartY
+    }
+  }
+}
+
+function onDragHandlePointerEnd(e: PointerEvent): void {
+  if (e.pointerId !== dragPointerId) return
+  ;(e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId)
+  if (dragDidSwap) {
+    client.setCategoryOrder(
+      orderedCategories.value.map((c) => c.id),
+      true,
+    )
+  }
+  draggingCatId.value = null
+  dragPointerId = -1
+  dragOffsetY.value = 0
+  dragDidSwap = false
 }
 
 function toggleCategoryCollapse(catId: string): void {
@@ -127,13 +230,45 @@ const feedPress = useLongPress<ClientFeedDto>((feed) => emit('openFeedOptions', 
 const groupPress = useLongPress<ClientCategoryDto>((cat) => emit('openGroupOptions', cat))
 
 function onSelectGroup(cat: ClientCategoryDto): void {
+  if (sortingGroups.value) return
   if (groupPress.shouldIgnoreClick()) return
   emit('selectScope', { categoryId: cat.id, feedId: null })
 }
 
 function onSelectFeed(feed: ClientFeedDto): void {
+  if (sortingGroups.value) return
   if (feedPress.shouldIgnoreClick()) return
   emit('selectScope', { categoryId: null, feedId: feed.id })
+}
+
+function onScrollTouchStart(e: TouchEvent): void {
+  if (sortingGroups.value) return
+  ptr.onTouchStart(e)
+}
+
+function onScrollTouchMove(e: TouchEvent): void {
+  if (sortingGroups.value) return
+  ptr.onTouchMove(e)
+}
+
+function onScrollTouchEnd(): void {
+  if (sortingGroups.value) return
+  ptr.onTouchEnd()
+}
+
+function onScrollMouseDown(e: MouseEvent): void {
+  if (sortingGroups.value) return
+  ptr.onMouseDown(e)
+}
+
+function onScrollMouseMove(e: MouseEvent): void {
+  if (sortingGroups.value) return
+  ptr.onMouseMove(e)
+}
+
+function onScrollMouseUp(): void {
+  if (sortingGroups.value) return
+  ptr.onMouseUp()
 }
 </script>
 
@@ -209,12 +344,12 @@ function onSelectFeed(feed: ClientFeedDto): void {
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
             : undefined
         "
-        @touchstart.passive="ptr.onTouchStart"
-        @touchmove="ptr.onTouchMove"
-        @touchend="ptr.onTouchEnd"
-        @mousedown="ptr.onMouseDown"
-        @mousemove="ptr.onMouseMove"
-        @mouseup="ptr.onMouseUp"
+        @touchstart.passive="onScrollTouchStart"
+        @touchmove="onScrollTouchMove"
+        @touchend="onScrollTouchEnd"
+        @mousedown="onScrollMouseDown"
+        @mousemove="onScrollMouseMove"
+        @mouseup="onScrollMouseUp"
       >
         <div class="flex flex-col gap-3.5">
         <!-- Mobile ReadYou DisplayText (Account Name -> Tap to switch / rename account) -->
@@ -270,45 +405,107 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
         <!-- Groups Section Header -->
         <div
-          v-if="client.sidebar.categories.length"
+          v-if="orderedCategories.length"
           class="flex items-center justify-between px-2.5 pt-2 sm:pt-1"
         >
           <span class="text-label-large text-primary font-medium tracking-wide">订阅源</span>
-          <MdIconButton
-            :title="allGroupsCollapsed ? '全部展开' : '全部折叠'"
-            @click="toggleAllGroups"
-          >
-            <LuChevronsUpDown v-if="allGroupsCollapsed" class="size-4.5 text-primary" />
-            <LuChevronsDownUp v-else class="size-4.5 text-primary" />
-          </MdIconButton>
+          <div class="flex items-center gap-1">
+            <button
+              v-if="sortingGroups"
+              type="button"
+              class="inline-flex items-center gap-1 h-8 px-3 rounded-corner-full bg-primary text-on-primary text-label-medium font-medium cursor-pointer hover:brightness-95 transition"
+              @click="toggleSortingGroups"
+            >
+              <LuCheck class="size-3.5" />
+              <span>完成</span>
+            </button>
+            <template v-else>
+              <MdIconButton
+                v-if="orderedCategories.length > 1"
+                title="排序分组"
+                @click="toggleSortingGroups"
+              >
+                <LuArrowUpDown class="size-4 text-primary" />
+              </MdIconButton>
+              <MdIconButton
+                :title="allGroupsCollapsed ? '全部展开' : '全部折叠'"
+                @click="toggleAllGroups"
+              >
+                <LuChevronsUpDown v-if="allGroupsCollapsed" class="size-4.5 text-primary" />
+                <LuChevronsDownUp v-else class="size-4.5 text-primary" />
+              </MdIconButton>
+            </template>
+          </div>
         </div>
 
         <!-- MD3 Group Cards (ReadYou GroupWithFeedsContainer) -->
         <div
-          v-for="cat in client.sidebar.categories"
+          v-for="(cat, catIdx) in orderedCategories"
           :key="cat.id"
-          class="rounded-corner-xl-increased sm:rounded-corner-xl bg-surface-container-low overflow-hidden transition-colors border border-outline-variant/20"
+          :ref="(el) => setGroupCardRef(cat.id, el as HTMLElement | null)"
+          class="rounded-corner-xl-increased sm:rounded-corner-xl bg-surface-container-low overflow-hidden border transition-shadow"
+          :class="
+            draggingCatId === cat.id
+              ? 'relative z-20 border-primary/50 shadow-elevation-3 bg-surface-container'
+              : 'border-outline-variant/20'
+          "
+          :style="
+            draggingCatId === cat.id
+              ? { transform: `translateY(${dragOffsetY}px)` }
+              : undefined
+          "
         >
-          <!-- Group Header Row (long-press / right-click / hover menu -> GroupOptionSheet) -->
+          <!-- Group Header Row -->
           <div
-            class="group/cat flex items-center justify-between gap-2 pl-5 pr-3.5 sm:pl-4 sm:pr-2.5 py-4 sm:py-3.5 cursor-pointer transition-colors"
-            :class="
-              !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId
+            class="group/cat flex items-center justify-between gap-2 pl-5 pr-3.5 sm:pl-4 sm:pr-2.5 py-4 sm:py-3.5 transition-colors"
+            :class="[
+              sortingGroups ? 'cursor-default pl-3! sm:pl-3!' : 'cursor-pointer',
+              !sortingGroups && !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId
                 ? 'bg-secondary-container/80 text-on-secondary-container'
-                : 'text-on-surface hover:bg-on-surface/5'
-            "
-            @pointerdown="groupPress.onPointerDown(cat, $event)"
-            @pointermove="groupPress.onPointerMove"
-            @pointerup="groupPress.onPointerEnd"
-            @pointercancel="groupPress.onPointerEnd"
-            @pointerleave="groupPress.onPointerEnd"
-            @contextmenu="groupPress.onContextMenu(cat, $event)"
+                : 'text-on-surface hover:bg-on-surface/5',
+            ]"
+            @pointerdown="!sortingGroups && groupPress.onPointerDown(cat, $event)"
+            @pointermove="!sortingGroups && groupPress.onPointerMove($event)"
+            @pointerup="!sortingGroups && groupPress.onPointerEnd()"
+            @pointercancel="!sortingGroups && groupPress.onPointerEnd()"
+            @pointerleave="!sortingGroups && groupPress.onPointerEnd()"
+            @contextmenu="!sortingGroups && groupPress.onContextMenu(cat, $event)"
             @click="onSelectGroup(cat)"
           >
+            <button
+              v-if="sortingGroups"
+              type="button"
+              title="按住拖动排序"
+              class="size-8 rounded-corner-full inline-flex items-center justify-center text-on-surface-variant hover:bg-on-surface/8 cursor-grab active:cursor-grabbing touch-none shrink-0"
+              @pointerdown="onDragHandlePointerDown(cat.id, $event)"
+              @pointermove="onDragHandlePointerMove"
+              @pointerup="onDragHandlePointerEnd"
+              @pointercancel="onDragHandlePointerEnd"
+            >
+              <LuGripVertical class="size-4.5" />
+            </button>
             <span class="text-title-medium sm:text-title-small font-medium sm:font-semibold truncate flex-1">
               {{ cat.title }}
             </span>
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div v-if="sortingGroups" class="flex items-center gap-0.5 shrink-0">
+              <MdIconButton
+                size="sm"
+                title="上移"
+                :disabled="catIdx === 0"
+                @click.stop="moveCategory(catIdx, catIdx - 1)"
+              >
+                <LuArrowUp class="size-4" />
+              </MdIconButton>
+              <MdIconButton
+                size="sm"
+                title="下移"
+                :disabled="catIdx === orderedCategories.length - 1"
+                @click.stop="moveCategory(catIdx, catIdx + 1)"
+              >
+                <LuArrowDown class="size-4" />
+              </MdIconButton>
+            </div>
+            <div v-else class="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 title="管理分组"
@@ -337,7 +534,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
           <!-- Feed Items Inside Group -->
           <div
-            v-if="!collapsedCats[cat.id] && feedsInCategory(cat.id).length"
+            v-if="!sortingGroups && !collapsedCats[cat.id] && feedsInCategory(cat.id).length"
             class="px-2.5 sm:px-2 pb-3 sm:pb-2.5 flex flex-col gap-0.5"
           >
             <div

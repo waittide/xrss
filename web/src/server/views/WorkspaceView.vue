@@ -13,13 +13,19 @@ import ReadingPane from '@/client/components/ReadingPane.vue'
 import SubscribeModal from '@/client/components/SubscribeModal.vue'
 import TypographyDialog from '@/client/components/TypographyDialog.vue'
 import { useNavigationStack } from '@/client/composables/useNavigationStack'
-import { useClientStore, type FlowFilter } from '@/client/stores/client'
+import {
+  registerCategoryOrderSync,
+  useClientStore,
+  type FlowFilter,
+} from '@/client/stores/client'
 import { htmlToPlainText } from '@/client/utils/reading'
+import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { loadServerFonts } from '@/theme/customFonts'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const client = useClientStore()
 const snackbar = useSnackbarStore()
 
@@ -93,6 +99,18 @@ useNavigationStack(navigationDepth, handleSystemBackStep)
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
+  if (Array.isArray(auth.user?.preferences?.category_order)) {
+    client.hydrateCategoryOrder('server', auth.user.preferences.category_order)
+  }
+  registerCategoryOrderSync(async (order) => {
+    if (!auth.user) return
+    await auth.updateMe({
+      preferences: {
+        ...auth.user.preferences,
+        category_order: order,
+      },
+    })
+  })
   const initialFilter = route.query.filter
   if (
     initialFilter === 'starred' ||
@@ -123,6 +141,7 @@ watch(
 onBeforeUnmount(() => {
   compactMedia?.removeEventListener('change', onCompactMediaChange)
   window.removeEventListener('keydown', onGlobalKeydown)
+  registerCategoryOrderSync(null)
   stopTts()
 })
 

@@ -32,7 +32,7 @@ const creatingGroupBusy = ref(false)
 
 const isLocal = computed(() => client.activeAccount?.kind === 'local')
 const canCreateGroup = computed(() => client.activeAccount?.kind !== 'fever')
-const categories = computed(() => client.sidebar.categories)
+const categories = computed(() => client.orderedCategories)
 
 function syncDefaultCategory(forceFirst = false): void {
   const firstId = categories.value[0]?.id ?? ''

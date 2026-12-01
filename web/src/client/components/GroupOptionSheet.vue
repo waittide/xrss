@@ -33,9 +33,7 @@ const feedsInGroup = computed(() => {
 
 const otherCategories = computed(() => {
   if (!liveCategory.value) return []
-  return [...client.sidebar.categories]
-    .filter((c) => c.id !== liveCategory.value!.id)
-    .sort((a, b) => a.title.localeCompare(b.title))
+  return client.orderedCategories.filter((c) => c.id !== liveCategory.value!.id)
 })
 
 const busyAction = ref<string | null>(null)

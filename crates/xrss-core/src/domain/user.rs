@@ -53,6 +53,7 @@ pub struct UserPreferences {
     pub app_icon: String,
     pub show_title_suffix: bool,
     pub plugin_markets: Vec<String>,
+    pub category_order: Vec<String>,
 }
 
 impl Default for UserPreferences {
@@ -74,6 +75,7 @@ impl Default for UserPreferences {
             app_icon: "cobalt".to_string(),
             show_title_suffix: true,
             plugin_markets: vec![DEFAULT_MARKET_INDEX_URL.to_string()],
+            category_order: Vec::new(),
         }
     }
 }
@@ -101,6 +103,13 @@ impl UserPreferences {
         self.entries_per_page = self.entries_per_page.clamp(10, 500);
         self.default_reading_speed = self.default_reading_speed.clamp(50, 2000);
         self.cjk_reading_speed = self.cjk_reading_speed.clamp(50, 3000);
+        let mut seen_cats = std::collections::HashSet::new();
+        self.category_order = self
+            .category_order
+            .into_iter()
+            .map(|id| id.trim().to_string())
+            .filter(|id| !id.is_empty() && seen_cats.insert(id.clone()))
+            .collect();
         self
     }
 }

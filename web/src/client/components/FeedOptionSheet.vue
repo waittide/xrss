@@ -51,9 +51,7 @@ const canEditCrawler = computed(
   () => accountKind.value === 'local' || accountKind.value === 'miniflux',
 )
 
-const sortedCategories = computed(() =>
-  [...client.sidebar.categories].sort((a, b) => a.title.localeCompare(b.title)),
-)
+const sortedCategories = computed(() => client.orderedCategories)
 
 const hasSubDialogOpen = computed(
   () => renameDialogOpen.value || urlDialogOpen.value || newGroupDialogOpen.value,

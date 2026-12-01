@@ -140,6 +140,40 @@ const DEFAULT_READER_PREFS: ReaderPrefs = {
 
 const PREFS_KEY = 'xrss.reader_prefs'
 const ACTIVE_ACC_KEY = 'xrss.active_account'
+const CATEGORY_ORDERS_KEY = 'xrss.category_orders'
+
+type CategoryOrderSyncFn = (order: string[]) => Promise<void> | void
+let categoryOrderSyncFn: CategoryOrderSyncFn | null = null
+
+export function registerCategoryOrderSync(fn: CategoryOrderSyncFn | null): void {
+  categoryOrderSyncFn = fn
+}
+
+function loadCategoryOrders(): Record<string, string[]> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CATEGORY_ORDERS_KEY) || '{}') as Record<
+      string,
+      unknown
+    >
+    const out: Record<string, string[]> = {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (Array.isArray(v)) {
+        out[k] = v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function saveCategoryOrders(orders: Record<string, string[]>): void {
+  try {
+    localStorage.setItem(CATEGORY_ORDERS_KEY, JSON.stringify(orders))
+  } catch {
+    // ignore
+  }
+}
 
 function loadReaderPrefs(): ReaderPrefs {
   try {
@@ -178,6 +212,7 @@ export const useClientStore = defineStore('xrss-client', () => {
   const fetchingContent = ref(false)
 
   const readerPrefs = ref<ReaderPrefs>(loadReaderPrefs())
+  const categoryOrders = ref<Record<string, string[]>>(loadCategoryOrders())
   let nativePrefsEnabled = false
   let hydratingPrefs = false
   let entriesRequestSeq = 0
@@ -233,8 +268,63 @@ export const useClientStore = defineStore('xrss-client', () => {
           // ignore
         }
       }
+      if (prefs.category_orders && typeof prefs.category_orders === 'object') {
+        const next: Record<string, string[]> = { ...categoryOrders.value }
+        for (const [accId, list] of Object.entries(
+          prefs.category_orders as Record<string, unknown>,
+        )) {
+          if (Array.isArray(list)) {
+            next[accId] = list.filter(
+              (x): x is string => typeof x === 'string' && x.trim().length > 0,
+            )
+          }
+        }
+        categoryOrders.value = next
+        saveCategoryOrders(next)
+      }
     } finally {
       hydratingPrefs = false
+    }
+  }
+
+  function hydrateCategoryOrder(accountId: string, order: string[]): void {
+    const clean = Array.from(
+      new Set(order.map((id) => id.trim()).filter((id) => id.length > 0)),
+    )
+    const next = { ...categoryOrders.value, [accountId]: clean }
+    categoryOrders.value = next
+    saveCategoryOrders(next)
+  }
+
+  const orderedCategories = computed(() => {
+    const cats = sidebar.value.categories
+    const order = categoryOrders.value[activeAccountId.value]
+    if (!order || order.length === 0) return cats
+    const rank = new Map<string, number>()
+    order.forEach((id, idx) => rank.set(id, idx))
+    return [...cats].sort((a, b) => {
+      const ra = rank.get(a.id)
+      const rb = rank.get(b.id)
+      if (ra !== undefined && rb !== undefined) return ra - rb
+      if (ra !== undefined) return -1
+      if (rb !== undefined) return 1
+      return 0
+    })
+  })
+
+  function setCategoryOrder(ids: string[], persist = true): void {
+    const clean = Array.from(
+      new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)),
+    )
+    const next = { ...categoryOrders.value, [activeAccountId.value]: clean }
+    categoryOrders.value = next
+    if (!persist) return
+    saveCategoryOrders(next)
+    if (nativePrefsEnabled && !hydratingPrefs) {
+      void clientApi.putPreferences({ category_orders: next }).catch(() => {})
+    }
+    if (categoryOrderSyncFn) {
+      void Promise.resolve(categoryOrderSyncFn(clean)).catch(() => {})
     }
   }
 
@@ -437,10 +527,13 @@ export const useClientStore = defineStore('xrss-client', () => {
     uploadCustomFont,
     deleteCustomFont,
     hydrateClientPreferences,
+    hydrateCategoryOrder,
+    setCategoryOrder,
     enableNativePrefsSync,
     activeAccountId,
     activeAccount,
     sidebar,
+    orderedCategories,
     entries,
     totalEntries,
     selectedEntry,
