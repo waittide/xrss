@@ -109,7 +109,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
           <!-- Body -->
           <div
-            class="px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-6 overflow-y-auto flex-1 min-h-0"
+            class="px-6 pb-[max(1.5rem,var(--safe-area-bottom))] overflow-y-auto flex-1 min-h-0"
           >
             <slot />
           </div>

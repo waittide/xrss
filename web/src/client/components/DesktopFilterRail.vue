@@ -44,7 +44,7 @@ const filterItems = computed(() => [
 
 <template>
   <aside
-    class="hidden sm:flex flex-col items-center w-20 shrink-0 bg-surface-container border-r border-outline-variant/25 py-3 px-2 gap-1.5 select-none"
+    class="hidden md:flex flex-col items-center w-[calc(5rem+var(--safe-area-left))] shrink-0 bg-surface-container border-r border-outline-variant/25 pt-[calc(0.75rem+var(--safe-area-top))] pb-[calc(0.75rem+var(--safe-area-bottom))] pl-[calc(0.5rem+var(--safe-area-left))] pr-2 gap-1.5 select-none"
     aria-label="Primary navigation"
   >
     <!-- Top Actions: Settings & Add Subscription -->

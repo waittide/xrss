@@ -96,13 +96,13 @@ function onArticleBodyClick(e: MouseEvent): void {
         :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
       >
         <div
-          class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5"
+          class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[calc(0.5rem+var(--safe-area-top))] pr-[calc(0.75rem+var(--safe-area-right))] pb-1.5"
         >
           <div class="flex items-center gap-1.5 min-w-0">
-            <MdIconButton class="sm:hidden shrink-0" title="返回文章流" @click="emit('back')">
+            <MdIconButton class="md:hidden shrink-0" title="返回文章流" @click="emit('back')">
               <LuArrowLeft class="size-5" />
             </MdIconButton>
-            <span class="text-label-large text-on-surface-variant truncate pl-1 sm:pl-3">
+            <span class="text-label-large text-on-surface-variant truncate pl-1 md:pl-3">
               {{ entry.feed_title }}
             </span>
           </div>

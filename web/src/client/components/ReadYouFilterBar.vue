@@ -22,7 +22,7 @@ const items: { id: FlowFilter; label: string; icon: typeof LuStar }[] = [
 
 <template>
   <nav
-    class="shrink-0 flex items-center justify-around bg-surface-container border-t border-outline-variant/35 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] select-none"
+    class="shrink-0 flex items-center justify-around bg-surface-container border-t border-outline-variant/35 px-3 pt-2 pb-[max(0.5rem,var(--safe-area-bottom))] select-none"
     aria-label="Article filter"
   >
     <button

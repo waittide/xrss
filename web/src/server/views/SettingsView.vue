@@ -148,7 +148,7 @@ function selectSection(section: SettingsSection): void {
 
 function handleTopBack(): void {
   const isCompact =
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 767.98px)').matches
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 839.98px)').matches
   if (isCompact && mobileShowDetail.value) {
     mobileShowDetail.value = false
     isScrolled.value = false
@@ -343,7 +343,7 @@ async function copyText(text: string): Promise<void> {
 </script>
 
 <template>
-  <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-text">
+  <div class="h-dvh w-full flex flex-col md:flex-row overflow-hidden bg-surface text-on-surface select-text">
     <!-- Persistent Desktop Left Filter Rail (Option A) -->
     <DesktopFilterRail
       :settings-open="true"
@@ -353,14 +353,13 @@ async function copyText(text: string): Promise<void> {
     />
 
     <section class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-      <!-- Compact Top App Bar (< md only; Desktop uses persistent left rail) -->
+      <!-- Compact Top App Bar (< md only; Expanded >= 840px uses persistent left rail) -->
       <header
-        class="flex md:hidden items-center justify-between gap-2 min-h-14 px-3 pt-[env(safe-area-inset-top)] shrink-0 select-none transition-colors duration-150"
+        class="flex md:hidden items-center justify-between gap-2 min-h-14 px-3 pt-[calc(0.25rem+var(--safe-area-top))] shrink-0 select-none transition-colors duration-150"
         :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
       >
         <div class="flex items-center gap-1.5 min-w-0">
           <MdIconButton
-            :class="mobileShowDetail ? '' : 'sm:hidden'"
             :title="t('common.back')"
             @click="handleTopBack"
           >
@@ -374,7 +373,7 @@ async function copyText(text: string): Promise<void> {
 
       <!-- Scrollable Content Container -->
       <div
-        class="flex-1 min-h-0 overflow-y-auto px-4 pb-8 pt-2 md:pt-6 sm:px-6 lg:px-8"
+        class="flex-1 min-h-0 overflow-y-auto px-4 pb-[max(2rem,var(--safe-area-bottom))] pt-2 md:pt-[calc(1.5rem+var(--safe-area-top))] sm:px-6 lg:px-8"
         @scroll.capture="onContentScroll"
       >
         <div class="w-full max-w-6xl mx-auto">

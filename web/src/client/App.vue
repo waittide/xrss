@@ -53,7 +53,7 @@ const speaking = ref(false)
 const fetchingFull = ref(false)
 
 const compactMedia =
-  typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)') : null
+  typeof window !== 'undefined' ? window.matchMedia('(max-width: 839.98px)') : null
 const isCompactViewport = ref(compactMedia ? compactMedia.matches : false)
 const onCompactMediaChange = (ev: MediaQueryListEvent) => {
   isCompactViewport.value = ev.matches
@@ -63,19 +63,11 @@ const onCompactMediaChange = (ev: MediaQueryListEvent) => {
 }
 compactMedia?.addEventListener('change', onCompactMediaChange)
 
-const settingsStackedMedia =
-  typeof window !== 'undefined' ? window.matchMedia('(max-width: 767.98px)') : null
-const isSettingsStacked = ref(settingsStackedMedia ? settingsStackedMedia.matches : false)
-const onSettingsStackedChange = (ev: MediaQueryListEvent) => {
-  isSettingsStacked.value = ev.matches
-}
-settingsStackedMedia?.addEventListener('change', onSettingsStackedChange)
-
 const navigationDepth = computed(() => {
   let depth = 0
   if (settingsOpen.value) {
     depth += 1
-    if (isSettingsStacked.value && settingsInDetail.value) {
+    if (isCompactViewport.value && settingsInDetail.value) {
       depth += 1
     }
   } else if (isCompactViewport.value) {
@@ -122,7 +114,7 @@ function handleSystemBackStep(): void {
     return
   }
   if (settingsOpen.value) {
-    if (isSettingsStacked.value && settingsInDetail.value) {
+    if (isCompactViewport.value && settingsInDetail.value) {
       settingsInDetail.value = false
     } else {
       settingsOpen.value = false
@@ -252,7 +244,6 @@ watch(
 
 onBeforeUnmount(() => {
   compactMedia?.removeEventListener('change', onCompactMediaChange)
-  settingsStackedMedia?.removeEventListener('change', onSettingsStackedChange)
   window.removeEventListener('keydown', onGlobalKeydown)
   registerNativeIconSync(null)
   registerNativePrefsSync(null)
@@ -437,8 +428,8 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-none">
-    <!-- SEGMENT 1 (Desktop): MD3 Filter Rail (Top: Settings & Subscribe; Nav: Starred / Unread / Read) -->
+  <div class="h-dvh w-full flex flex-col md:flex-row overflow-hidden bg-surface text-on-surface select-none">
+    <!-- SEGMENT 1 (Expanded >= 840px): MD3 Filter Rail (Top: Settings & Subscribe; Nav: Starred / Unread / Read) -->
     <DesktopFilterRail
       :settings-open="settingsOpen"
       @select-filter="selectDesktopFilter"
@@ -472,7 +463,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       v-if="!settingsOpen"
       :scope-title="activeScopeTitle"
       :refreshing="client.refreshing"
-      :class="listPane === 'flow' ? (mobileShowReading ? 'hidden sm:flex' : 'flex') : 'hidden'"
+      :class="listPane === 'flow' ? (mobileShowReading ? 'hidden md:flex' : 'flex') : 'hidden'"
       @back="listPane = 'feeds'"
       @open-entry="handleOpenEntry"
       @set-filter="setFilter"
@@ -488,7 +479,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       :next-entry="nextEntry"
       :speaking="speaking"
       :fetching-full="fetchingFull"
-      :class="mobileShowReading ? 'flex' : 'hidden sm:flex'"
+      :class="mobileShowReading ? 'flex' : 'hidden md:flex'"
       @back="mobileShowReading = false"
       @open-typography="typographyOpen = true"
       @open-entry="handleOpenEntry"
@@ -499,10 +490,10 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       @open-image="(src) => (lightboxSrc = src)"
     />
 
-    <!-- Mobile ReadYou FilterBar (Starred / Unread / All on Feeds home) -->
+    <!-- Compact (< 840px) ReadYou FilterBar (Starred / Unread / All on Feeds home) -->
     <ReadYouFilterBar
       v-if="!settingsOpen && listPane === 'feeds' && !mobileShowReading"
-      class="sm:hidden"
+      class="md:hidden"
       :model-value="client.filter"
       @update:model-value="setFilter"
     />

@@ -34,7 +34,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-scrim/50 backdrop-blur-[2px]"
+      class="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,var(--safe-area-top))] pb-[max(0.75rem,var(--safe-area-bottom))] bg-scrim/50 backdrop-blur-[2px]"
       @click.self="emit('close')"
     >
       <div

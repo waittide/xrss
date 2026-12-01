@@ -108,11 +108,11 @@ function formatTime(iso: string): string {
 
 <template>
   <section
-    class="flex-1 sm:flex-none flex-col w-full sm:w-88 lg:w-96 shrink-0 border-r border-outline-variant/25 bg-surface overflow-hidden"
+    class="flex-1 md:flex-none flex-col w-full md:w-84 lg:w-96 shrink-0 border-r border-outline-variant/25 bg-surface overflow-hidden"
   >
     <!-- Minimalist MD3 Top App Bar (No refresh icon; pull down to refresh) -->
     <header
-      class="flex items-center justify-between gap-2 min-h-15 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 bg-surface shrink-0"
+      class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[calc(0.5rem+var(--safe-area-top))] pb-2 bg-surface shrink-0"
     >
       <div class="flex items-center gap-1.5 min-w-0">
         <MdIconButton class="shrink-0" title="返回订阅" @click="emit('back')">
@@ -163,7 +163,7 @@ function formatTime(iso: string): string {
 
       <div
         ref="scrollRef"
-        class="h-full overflow-y-auto pb-4 overscroll-y-contain"
+        class="h-full overflow-y-auto pb-[max(1rem,var(--safe-area-bottom))] overscroll-y-contain"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
@@ -287,9 +287,9 @@ function formatTime(iso: string): string {
       </div>
     </div>
 
-    <!-- Bottom MD3 Filter Bar (Mobile only; Desktop uses left DesktopFilterRail) -->
+    <!-- Bottom MD3 Filter Bar (Compact only; Expanded >= 840px uses left DesktopFilterRail) -->
     <ReadYouFilterBar
-      class="sm:hidden"
+      class="md:hidden"
       :model-value="client.filter"
       @update:model-value="(f) => emit('setFilter', f)"
     />

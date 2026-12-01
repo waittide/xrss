@@ -369,11 +369,11 @@ function onScrollMouseUp(): void {
 
 <template>
   <aside
-    class="relative flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-88 lg:w-96 shrink-0 bg-surface sm:bg-surface-container-lowest border-r border-outline-variant/25 overflow-hidden select-none"
+    class="relative flex-1 min-h-0 md:flex-none flex-col w-full md:w-84 lg:w-96 shrink-0 bg-surface border-r border-outline-variant/25 overflow-hidden select-none"
   >
-    <!-- Mobile ReadYou-style TopAppBar (Left: Settings, Right: Add Subscription, Tap bar: Scroll to Top) -->
+    <!-- Mobile / Tablet Portrait ReadYou TopAppBar (Left: Settings, Right: Add Subscription, Tap bar: Scroll to Top) -->
     <header
-      class="flex sm:hidden items-center justify-between min-h-12 px-2 pt-[max(0.375rem,env(safe-area-inset-top))] pb-0 bg-surface shrink-0"
+      class="flex md:hidden items-center justify-between min-h-12 px-2 pt-[calc(0.375rem+var(--safe-area-top))] pb-0 bg-surface shrink-0"
       @click="scrollToTop"
     >
       <MdIconButton
@@ -395,9 +395,9 @@ function onScrollMouseUp(): void {
       </MdIconButton>
     </header>
 
-    <!-- Desktop compact toolbar (Account/Filter heading + Refresh) -->
+    <!-- Desktop / Tablet Landscape compact toolbar (Account/Filter heading + Refresh) -->
     <header
-      class="hidden sm:flex items-center justify-between gap-2 min-h-15 px-4 pt-2 pb-1 shrink-0"
+      class="hidden md:flex items-center justify-between gap-2 min-h-14 px-4 pt-[calc(0.5rem+var(--safe-area-top))] pb-1 shrink-0"
     >
       <button
         type="button"
@@ -433,7 +433,7 @@ function onScrollMouseUp(): void {
 
       <div
         ref="scrollRef"
-        class="h-full overflow-y-auto px-4 pt-0 sm:pt-1 pb-8 sm:pb-6 overscroll-y-contain"
+        class="h-full overflow-y-auto px-4 pt-0 md:pt-1 pb-[max(1.5rem,var(--safe-area-bottom))] overscroll-y-contain"
         :class="draggingCatId ? 'touch-none' : ''"
         :style="
           ptr.pullDistance.value > 0
@@ -448,10 +448,10 @@ function onScrollMouseUp(): void {
         @mouseup="onScrollMouseUp"
       >
         <div class="flex flex-col gap-3.5">
-        <!-- Mobile ReadYou DisplayText (Account Name -> Tap to switch / rename account) -->
+        <!-- Compact ReadYou DisplayText (Account Name -> Tap to switch / rename account) -->
         <button
           type="button"
-          class="sm:hidden w-full text-left px-2 pt-1 pb-1 cursor-pointer active:opacity-70 transition-opacity"
+          class="md:hidden w-full text-left px-2 pt-1 pb-1 cursor-pointer active:opacity-70 transition-opacity"
           @click="emit('openAccounts')"
         >
           <h1 class="text-display-small font-normal text-on-surface truncate leading-tight">
@@ -459,50 +459,50 @@ function onScrollMouseUp(): void {
           </h1>
         </button>
 
-        <!-- Expressive MD3 Hero Banner (ReadYou FeedsBanner, synced with FilterBar on mobile) -->
+        <!-- Expressive MD3 Hero Banner (Vibrant primary on compact; calm tonal card on expanded split-pane) -->
         <button
           type="button"
-          class="w-full flex items-center justify-between gap-3 px-5 py-5 sm:py-4 rounded-corner-xl-increased sm:rounded-corner-xl transition-all duration-150 active:scale-[0.985] cursor-pointer text-left"
+          class="w-full flex items-center justify-between gap-3 px-5 py-5 md:px-4 md:py-3.5 rounded-corner-xl-increased md:rounded-corner-xl transition-all duration-150 active:scale-[0.985] cursor-pointer text-left md:border"
           :class="
             !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
-              ? 'bg-primary-container text-on-primary-container shadow-elevation-1'
-              : 'bg-primary-container text-on-primary-container sm:bg-surface-container-low sm:text-on-surface sm:hover:bg-surface-container-high'
+              ? 'bg-primary-container text-on-primary-container shadow-elevation-1 md:shadow-none md:bg-secondary-container/75 md:text-on-secondary-container md:border-transparent'
+              : 'bg-primary-container text-on-primary-container md:bg-surface-container-low md:text-on-surface md:border-outline-variant/20 md:hover:bg-surface-container'
           "
           @click="emit('selectScope', { categoryId: null, feedId: null })"
         >
-          <div class="flex items-center gap-4 sm:gap-3.5 min-w-0">
+          <div class="flex items-center gap-4 md:gap-3 min-w-0">
             <span
-              class="size-10 rounded-corner-md flex items-center justify-center shrink-0"
+              class="size-10 md:size-9 rounded-corner-md flex items-center justify-center shrink-0"
               :class="
                 !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
-                  ? 'bg-primary/15 text-on-primary-container'
-                  : 'bg-primary/15 text-on-primary-container sm:bg-secondary-container/70 sm:text-on-secondary-container'
+                  ? 'bg-primary/15 text-on-primary-container md:bg-primary/15 md:text-primary'
+                  : 'bg-primary/15 text-on-primary-container md:bg-surface-container-high md:text-on-surface-variant'
               "
             >
-              <component :is="bannerMeta.icon" class="size-5" />
+              <component :is="bannerMeta.icon" class="size-5 md:size-4.5" />
             </span>
             <div class="min-w-0">
-              <div class="sm:hidden text-title-large font-normal leading-tight">
+              <div class="md:hidden text-title-large font-normal leading-tight">
                 {{ bannerMeta.title }}
               </div>
-              <div class="sm:hidden text-body-medium opacity-80 mt-0.5 truncate">
+              <div class="md:hidden text-body-medium opacity-80 mt-0.5 truncate">
                 {{ bannerMeta.desc }}
               </div>
-              <div class="hidden sm:block text-title-medium font-medium leading-tight">
+              <div class="hidden md:block text-title-small font-semibold leading-tight">
                 全部
               </div>
-              <div class="hidden sm:block text-body-small opacity-80 mt-0.5 truncate">
+              <div class="hidden md:block text-body-small opacity-75 mt-0.5 truncate">
                 {{ desktopAllDesc }}
               </div>
             </div>
           </div>
-          <LuChevronRight class="size-5 sm:size-4.5 opacity-75 shrink-0" />
+          <LuChevronRight class="size-5 md:size-4 opacity-70 shrink-0" />
         </button>
 
         <!-- Groups Section Header -->
         <div
           v-if="orderedCategories.length"
-          class="flex items-center justify-between h-10 px-2.5 mt-2 sm:mt-1"
+          class="flex items-center justify-between h-10 px-2.5 mt-2 md:mt-1"
         >
           <span class="text-label-large text-primary font-medium tracking-wide">订阅源</span>
           <div class="flex items-center gap-1">
@@ -539,7 +539,7 @@ function onScrollMouseUp(): void {
           v-for="(cat, catIdx) in orderedCategories"
           :key="cat.id"
           :ref="(el) => setGroupCardRef(cat.id, el as HTMLElement | null)"
-          class="rounded-corner-xl-increased sm:rounded-corner-xl bg-surface-container-low overflow-hidden border transition-shadow"
+          class="rounded-corner-xl-increased md:rounded-corner-xl bg-surface-container-low overflow-hidden border transition-shadow"
           :class="
             draggingCatId === cat.id
               ? 'relative z-20 border-primary/50 shadow-elevation-3 bg-surface-container'
@@ -553,9 +553,9 @@ function onScrollMouseUp(): void {
         >
           <!-- Group Header Row -->
           <div
-            class="group/cat flex items-center justify-between gap-2 pl-5 pr-3.5 sm:pl-4 sm:pr-2.5 py-4 sm:py-3.5 transition-colors"
+            class="group/cat flex items-center justify-between gap-2 pl-5 pr-3.5 md:pl-4 md:pr-2.5 py-4 md:py-3.5 transition-colors"
             :class="[
-              sortingGroups ? 'cursor-default pl-3! sm:pl-3!' : 'cursor-pointer',
+              sortingGroups ? 'cursor-default pl-3! md:pl-3!' : 'cursor-pointer',
               !sortingGroups && !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId
                 ? 'bg-secondary-container/80 text-on-secondary-container'
                 : 'text-on-surface hover:bg-on-surface/5',
@@ -579,7 +579,7 @@ function onScrollMouseUp(): void {
             >
               <LuGripVertical class="size-4.5" />
             </button>
-            <span class="text-title-medium sm:text-title-small font-medium sm:font-semibold truncate flex-1">
+            <span class="text-title-medium md:text-title-small font-medium md:font-semibold truncate flex-1">
               {{ cat.title }}
             </span>
             <div v-if="sortingGroups" class="flex items-center gap-1 shrink-0">
@@ -606,7 +606,7 @@ function onScrollMouseUp(): void {
               <button
                 type="button"
                 title="管理分组"
-                class="hidden sm:inline-flex size-7 rounded-corner-full items-center justify-center text-on-surface-variant opacity-0 group-hover/cat:opacity-100 hover:bg-on-surface/10 transition cursor-pointer"
+                class="hidden md:inline-flex size-7 rounded-corner-full items-center justify-center text-on-surface-variant opacity-0 group-hover/cat:opacity-100 hover:bg-on-surface/10 transition cursor-pointer"
                 @click.stop="emit('openGroupOptions', cat)"
               >
                 <LuMoreVertical class="size-4" />
@@ -618,6 +618,7 @@ function onScrollMouseUp(): void {
                 {{ cat.unread_count }}
               </span>
               <button
+                v-if="feedsInCategory(cat.id).length > 0"
                 type="button"
                 class="size-7 rounded-corner-full bg-surface-container-high text-on-surface-variant flex items-center justify-center hover:bg-surface-container-highest transition cursor-pointer"
                 :title="collapsedCats[cat.id] ? '展开' : '折叠'"
@@ -632,14 +633,14 @@ function onScrollMouseUp(): void {
           <!-- Feed Items Inside Group -->
           <div
             v-if="!sortingGroups && !collapsedCats[cat.id] && feedsInCategory(cat.id).length"
-            class="px-2.5 sm:px-2 pb-3 sm:pb-2.5 flex flex-col gap-0.5"
+            class="px-2.5 md:px-2 pb-3 md:pb-2.5 flex flex-col gap-0.5"
           >
             <div
               v-for="feed in feedsInCategory(cat.id)"
               :key="feed.id"
               role="button"
               tabindex="0"
-              class="group/feed w-full flex items-center gap-3 sm:gap-2.5 pl-3 pr-2 py-2.5 rounded-corner-lg text-left transition-all duration-150 active:scale-[0.985] cursor-pointer"
+              class="group/feed w-full flex items-center gap-3 md:gap-2.5 pl-3 pr-2 py-2.5 rounded-corner-lg text-left transition-all duration-150 active:scale-[0.985] cursor-pointer"
               :class="
                 !settingsOpen && client.selectedFeedId === feed.id
                   ? 'bg-secondary-container text-on-secondary-container font-medium'
@@ -670,7 +671,7 @@ function onScrollMouseUp(): void {
               <button
                 type="button"
                 title="编辑订阅源"
-                class="hidden sm:inline-flex size-7 rounded-corner-full items-center justify-center text-on-surface-variant opacity-0 group-hover/feed:opacity-100 hover:bg-on-surface/10 transition cursor-pointer shrink-0"
+                class="hidden md:inline-flex size-7 rounded-corner-full items-center justify-center text-on-surface-variant opacity-0 group-hover/feed:opacity-100 hover:bg-on-surface/10 transition cursor-pointer shrink-0"
                 @click.stop="emit('openFeedOptions', feed)"
               >
                 <LuMoreVertical class="size-3.5" />

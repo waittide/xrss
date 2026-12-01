@@ -105,7 +105,7 @@ function selectSection(id: SettingsSection): void {
 
 function handleHeaderBack(): void {
   const isStacked =
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 767.98px)').matches
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 839.98px)').matches
   if (isStacked && mobileInDetail.value) {
     mobileInDetail.value = false
     isScrolled.value = false
@@ -314,14 +314,13 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
 <template>
   <section class="flex-1 min-w-0 min-h-0 flex flex-col bg-surface overflow-hidden select-text">
-    <!-- Compact Top App Bar (< md only; Desktop uses persistent left DesktopFilterRail) -->
+    <!-- Compact Top App Bar (< md only; Expanded >= 840px uses persistent left DesktopFilterRail) -->
     <header
-      class="flex md:hidden items-center justify-between gap-2 min-h-14 px-3 pt-[env(safe-area-inset-top)] shrink-0 select-none transition-colors duration-150"
+      class="flex md:hidden items-center justify-between gap-2 min-h-14 px-3 pt-[calc(0.25rem+var(--safe-area-top))] shrink-0 select-none transition-colors duration-150"
       :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
     >
       <div class="flex items-center gap-1.5 min-w-0">
         <MdIconButton
-          :class="mobileInDetail ? '' : 'sm:hidden'"
           :title="t('common.back')"
           @click="handleHeaderBack"
         >
@@ -335,7 +334,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
     <!-- Scrollable Content Container (Matches Web SettingsView MD3 List-Detail) -->
     <div
-      class="flex-1 min-h-0 overflow-y-auto px-4 pb-8 pt-2 md:pt-6 sm:px-6 lg:px-8"
+      class="flex-1 min-h-0 overflow-y-auto px-4 pb-[max(2rem,var(--safe-area-bottom))] pt-2 md:pt-[calc(1.5rem+var(--safe-area-top))] sm:px-6 lg:px-8"
       @scroll.capture="onContentScroll"
     >
       <div class="w-full max-w-6xl mx-auto">

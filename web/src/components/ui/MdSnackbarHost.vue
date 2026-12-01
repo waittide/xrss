@@ -11,7 +11,7 @@ const snackbar = useSnackbarStore()
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      class="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-5 left-1/2 -translate-x-1/2 z-60 flex flex-col gap-2 w-[min(92vw,420px)] pointer-events-none"
+      class="fixed bottom-[calc(4.75rem+var(--safe-area-bottom))] md:bottom-5 left-1/2 -translate-x-1/2 z-60 flex flex-col gap-2 w-[min(92vw,420px)] pointer-events-none"
     >
       <div
         v-for="item in snackbar.items"

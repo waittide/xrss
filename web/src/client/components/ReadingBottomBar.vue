@@ -32,7 +32,7 @@ const emit = defineEmits<{
 
 <template>
   <footer
-    class="shrink-0 flex items-center justify-around h-auto bg-surface-container border-t border-outline-variant/35 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] select-none"
+    class="shrink-0 flex items-center justify-around h-auto bg-surface-container border-t border-outline-variant/35 px-2 pt-2 pb-[max(0.5rem,var(--safe-area-bottom))] select-none"
   >
     <MdIconButton
       :title="isUnread ? '标记已读' : '标记未读'"
