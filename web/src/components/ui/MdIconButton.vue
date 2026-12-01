@@ -20,7 +20,7 @@ const props = withDefaults(
 
 const classes = computed(() => {
   const base =
-    'inline-flex size-10 items-center justify-center rounded-corner-full transition-colors duration-150 ease-standard cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0'
+    'inline-flex size-10 items-center justify-center rounded-corner-full transition-colors duration-150 ease-standard cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-38 disabled:cursor-not-allowed shrink-0'
   if (props.variant === 'filled') {
     return `${base} ${props.active ? 'bg-primary text-on-primary' : 'bg-surface-container-highest text-primary hover:bg-primary/15'}`
   }

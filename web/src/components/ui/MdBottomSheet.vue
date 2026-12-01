@@ -70,7 +70,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <div
           role="dialog"
           aria-modal="true"
-          class="md-sheet-panel w-full bg-surface-container-low text-on-surface rounded-t-[28px] sm:rounded-[28px] shadow-elevation-3 flex flex-col max-h-[88dvh] overflow-hidden border-t sm:border border-outline-variant/25"
+          class="md-sheet-panel w-full bg-surface-container-low text-on-surface rounded-t-corner-xl sm:rounded-corner-xl shadow-elevation-3 flex flex-col max-h-[88dvh] overflow-hidden border-t sm:border border-outline-variant/25"
           :class="maxWidthClass"
           :style="dragY > 0 ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined"
         >
@@ -81,7 +81,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             @touchmove.passive="onHandleTouchMove"
             @touchend="onHandleTouchEnd"
           >
-            <div class="w-9 h-1 rounded-corner-full bg-on-surface-variant/40" />
+            <div class="w-8 h-1 rounded-corner-full bg-on-surface-variant/40" />
           </div>
 
           <!-- Header -->

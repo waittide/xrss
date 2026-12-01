@@ -36,7 +36,7 @@ function toggle(): void {
       role="switch"
       :aria-checked="modelValue"
       :disabled="disabled"
-      class="relative inline-flex h-8 w-13 shrink-0 items-center rounded-corner-full border-2 transition-colors duration-150 cursor-pointer"
+      class="relative inline-flex h-8 w-13 shrink-0 items-center rounded-corner-full border-2 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       :class="
         modelValue
           ? 'bg-primary border-primary'

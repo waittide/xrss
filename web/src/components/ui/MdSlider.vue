@@ -38,17 +38,16 @@ function quantize(val: number): number {
   const step = props.step > 0 ? props.step : 1
   const snapped = Math.round((val - props.min) / step) * step + props.min
   const clamped = Math.max(props.min, Math.min(safeMax.value, snapped))
-  const decimals = String(step).includes('.') ? String(step).split('.')[1]!.length : 0
+  const decimals = (step.toString().split('.')[1] || '').length
   return Number(clamped.toFixed(decimals))
 }
 
 function updateFromClientX(clientX: number): void {
-  const el = trackRef.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  if (rect.width <= 0) return
+  const rect = trackRef.value?.getBoundingClientRect()
+  if (!rect || rect.width <= 0) return
   const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-  const next = quantize(props.min + ratio * (safeMax.value - props.min))
+  const raw = props.min + ratio * (safeMax.value - props.min)
+  const next = quantize(raw)
   if (next !== props.modelValue) {
     emit('update:modelValue', next)
   }
@@ -56,9 +55,12 @@ function updateFromClientX(clientX: number): void {
 
 function onPointerDown(e: PointerEvent): void {
   if (props.disabled) return
-  e.preventDefault()
   dragging.value = true
-  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  try {
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  } catch {
+    // ignore
+  }
   updateFromClientX(e.clientX)
 }
 
@@ -70,8 +72,10 @@ function onPointerMove(e: PointerEvent): void {
 function onPointerUp(e: PointerEvent): void {
   if (!dragging.value) return
   dragging.value = false
-  if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+  try {
     ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+  } catch {
+    // ignore
   }
   emit('change', props.modelValue)
 }
@@ -102,37 +106,41 @@ function onKeydown(e: KeyboardEvent): void {
     :aria-valuemax="safeMax"
     :aria-valuenow="modelValue"
     :aria-disabled="disabled"
-    class="relative flex items-center h-8 w-full select-none touch-none outline-none group"
-    :class="disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'"
+    class="relative flex items-center h-11 w-full select-none touch-none outline-none group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-corner-sm"
+    :class="disabled ? 'opacity-38 cursor-not-allowed' : 'cursor-pointer'"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
     @keydown="onKeydown"
   >
-    <!-- Inactive Track -->
-    <div class="w-full h-1.5 rounded-corner-full bg-surface-container-highest overflow-hidden">
-      <!-- Active Track -->
+    <!-- MD3 Active & Inactive Tracks with Handle Gap -->
+    <div class="relative flex items-center w-full h-4">
       <div
-        class="h-full bg-primary rounded-corner-full transition-[width] duration-75"
-        :style="{ width: `${percent}%` }"
+        class="h-full bg-primary rounded-l-corner-full rounded-r-corner-xs transition-[width] duration-75"
+        :style="{ width: 'max(0px, calc(' + percent + '% - 6px))' }"
       />
-    </div>
-
-    <!-- MD3 Handle / Thumb -->
-    <div
-      class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex items-center justify-center pointer-events-none"
-      :style="{ left: `${percent}%` }"
-    >
+      <div class="w-3 shrink-0" />
       <div
-        class="size-8 rounded-corner-full flex items-center justify-center transition-colors"
-        :class="dragging ? 'bg-primary/18' : 'group-hover:bg-primary/12 group-focus-visible:bg-primary/16'"
+        class="relative flex-1 h-full bg-secondary-container rounded-r-corner-full rounded-l-corner-xs overflow-hidden"
       >
-        <div
-          class="size-4.5 rounded-corner-full bg-primary shadow-elevation-1 transition-transform"
-          :class="dragging ? 'scale-110' : ''"
+        <!-- MD3 Stop Indicator -->
+        <span
+          v-if="percent < 96"
+          class="absolute right-1.5 top-1/2 -translate-y-1/2 size-1 rounded-corner-full bg-primary"
         />
       </div>
+    </div>
+
+    <!-- MD3 Vertical Pill Handle -->
+    <div
+      class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex items-center justify-center pointer-events-none"
+      :style="{ left: percent + '%' }"
+    >
+      <div
+        class="w-1 rounded-corner-full bg-primary transition-all duration-150"
+        :class="dragging ? 'h-10 w-0.5' : 'h-8 group-hover:h-9'"
+      />
     </div>
   </div>
 </template>

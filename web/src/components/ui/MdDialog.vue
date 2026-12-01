@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, useId } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -15,6 +15,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   close: []
 }>()
+
+const titleId = useId()
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && props.open) {
@@ -34,12 +36,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @click.self="emit('close')"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="title ? titleId : undefined"
         class="w-full rounded-corner-xl bg-surface-container-high text-on-surface shadow-elevation-3 p-4 sm:p-6 max-h-[90dvh] flex flex-col gap-4"
         :class="maxWidth"
       >
-        <div v-if="title" class="text-headline-small text-on-surface font-normal">
+        <h2
+          v-if="title"
+          :id="titleId"
+          class="text-headline-small text-on-surface font-normal"
+        >
           {{ title }}
-        </div>
+        </h2>
         <div class="overflow-y-auto flex-1 pr-0.5">
           <slot />
         </div>

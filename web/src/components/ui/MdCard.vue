@@ -5,10 +5,12 @@ const props = withDefaults(
   defineProps<{
     variant?: 'elevated' | 'filled' | 'outlined'
     padding?: 'none' | 'sm' | 'md' | 'lg'
+    shape?: 'md' | 'lg' | 'lg-increased' | 'xl'
   }>(),
   {
     variant: 'filled',
     padding: 'md',
+    shape: 'md',
   },
 )
 
@@ -18,7 +20,7 @@ const classes = computed(() => {
       ? 'bg-surface-container-low shadow-elevation-1'
       : props.variant === 'outlined'
         ? 'bg-surface border border-outline-variant'
-        : 'bg-surface-container-low'
+        : 'bg-surface-container-highest'
   const pad =
     props.padding === 'none'
       ? ''
@@ -27,7 +29,15 @@ const classes = computed(() => {
         : props.padding === 'lg'
           ? 'p-6'
           : 'p-4'
-  return ['rounded-corner-xl transition-colors duration-150', surface, pad]
+  const radius =
+    props.shape === 'xl'
+      ? 'rounded-corner-xl'
+      : props.shape === 'lg-increased'
+        ? 'rounded-corner-lg-increased'
+        : props.shape === 'lg'
+          ? 'rounded-corner-lg'
+          : 'rounded-corner-md'
+  return [radius, 'transition-colors duration-150', surface, pad]
 })
 </script>
 
