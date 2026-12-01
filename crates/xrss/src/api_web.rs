@@ -2,8 +2,11 @@ use std::collections::HashMap;
 
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::handler::Handler;
-use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, SET_COOKIE};
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, SET_COOKIE,
+    X_CONTENT_TYPE_OPTIONS,
+};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
@@ -156,9 +159,40 @@ fn format_web_feed(
     })
 }
 
-fn attach_auth_cookie(mut res: Response, token: &str, max_age: u64) -> Response {
-    let cookie =
-        format!("{AUTH_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}");
+fn is_https_request(headers: &HeaderMap) -> bool {
+    if let Some(proto) = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+    {
+        return proto
+            .split(',')
+            .next()
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"));
+    }
+    if let Some(fwd) = headers.get("forwarded").and_then(|v| v.to_str().ok()) {
+        return fwd.to_ascii_lowercase().contains("proto=https");
+    }
+    false
+}
+
+fn client_rate_key(headers: &HeaderMap, username: &str) -> String {
+    let ip = headers
+        .get("cf-connecting-ip")
+        .or_else(|| headers.get("x-real-ip"))
+        .or_else(|| headers.get("x-forwarded-for"))
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("direct");
+    format!("{}:{}", ip, username.trim().to_ascii_lowercase())
+}
+
+fn attach_auth_cookie(mut res: Response, token: &str, max_age: u64, secure: bool) -> Response {
+    let secure_attr = if secure { "; Secure" } else { "" };
+    let cookie = format!(
+        "{AUTH_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{secure_attr}"
+    );
     if let Ok(val) = HeaderValue::from_str(&cookie) {
         res.headers_mut().append(SET_COOKIE, val);
     }
@@ -189,6 +223,7 @@ struct SetupPayload {
 
 async fn setup_handler(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<SetupPayload>,
 ) -> ApiResult<Response> {
     let (user, token) = state
@@ -203,7 +238,12 @@ async fn setup_handler(
         })),
     )
         .into_response();
-    Ok(attach_auth_cookie(res, &token, state.jwt_ttl_secs))
+    Ok(attach_auth_cookie(
+        res,
+        &token,
+        state.jwt_ttl_secs,
+        is_https_request(&headers),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -214,20 +254,51 @@ struct LoginPayload {
 
 async fn login_handler(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<LoginPayload>,
 ) -> ApiResult<Response> {
-    let (user, token) = state.auth.login(&body.username, &body.password).await?;
+    let rate_key = client_rate_key(&headers, &body.username);
+    if !state.login_limiter.check_allowed(&rate_key) {
+        return Ok((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({
+                "error_message": "too many failed login attempts, please try again later",
+            })),
+        )
+            .into_response());
+    }
+    let (user, token) = match state.auth.login(&body.username, &body.password).await {
+        Ok(pair) => {
+            state.login_limiter.clear(&rate_key);
+            pair
+        }
+        Err(err) => {
+            state.login_limiter.record_failure(&rate_key);
+            return Err(err.into());
+        }
+    };
     let res = Json(json!({
         "token": token,
         "user": format_web_user(&user),
     }))
     .into_response();
-    Ok(attach_auth_cookie(res, &token, state.jwt_ttl_secs))
+    Ok(attach_auth_cookie(
+        res,
+        &token,
+        state.jwt_ttl_secs,
+        is_https_request(&headers),
+    ))
 }
 
-async fn logout_handler() -> Response {
+async fn logout_handler(headers: HeaderMap) -> Response {
+    let secure_attr = if is_https_request(&headers) {
+        "; Secure"
+    } else {
+        ""
+    };
     let mut res = StatusCode::NO_CONTENT.into_response();
-    let cookie = format!("{AUTH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+    let cookie =
+        format!("{AUTH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure_attr}");
     if let Ok(val) = HeaderValue::from_str(&cookie) {
         res.headers_mut().append(SET_COOKIE, val);
     }
@@ -812,6 +883,19 @@ async fn fetch_entry_content_handler(
     Ok(Json(json!(updated)))
 }
 
+fn attach_sandbox_media_headers(res: &mut Response, content_type: &str) {
+    res.headers_mut()
+        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    res.headers_mut().insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+    );
+    if content_type.to_ascii_lowercase().contains("svg") {
+        res.headers_mut()
+            .insert(CONTENT_DISPOSITION, HeaderValue::from_static("attachment"));
+    }
+}
+
 async fn media_proxy_handler(
     State(state): State<AppState>,
     Path((sig, encoded)): Path<(String, String)>,
@@ -822,6 +906,7 @@ async fn media_proxy_handler(
     if let Ok(ct) = HeaderValue::from_str(&media.content_type) {
         res.headers_mut().insert(CONTENT_TYPE, ct);
     }
+    attach_sandbox_media_headers(&mut res, &media.content_type);
     res.headers_mut().insert(
         CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=86400"),
@@ -860,6 +945,7 @@ async fn get_icon_raw_handler(
     if let Ok(ct) = HeaderValue::from_str(&icon.mime_type) {
         res.headers_mut().insert(CONTENT_TYPE, ct);
     }
+    attach_sandbox_media_headers(&mut res, &icon.mime_type);
     res.headers_mut().insert(
         CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=604800"),

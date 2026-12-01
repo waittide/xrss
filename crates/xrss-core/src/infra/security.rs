@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::sync::Arc;
 
 use argon2::Argon2;
@@ -50,6 +50,13 @@ pub fn sha256_hex(input: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Short non-reversible fingerprint of a user's stored password hash used to invalidate
+/// previously issued JWTs immediately after a password change without requiring a schema change.
+pub fn password_fingerprint(password_hash: &str) -> String {
+    let full = sha256_hex(password_hash.as_bytes());
+    full[..16].to_string()
+}
+
 pub fn constant_time_eq(a: &str, b: &str) -> bool {
     let a = a.as_bytes();
     let b = b.as_bytes();
@@ -97,6 +104,98 @@ pub fn validate_remote_url(raw: &str, allow_private_ips: bool) -> DomainResult<U
         }
     }
     Ok(url)
+}
+
+/// Validates URL syntax, scheme, blocklisted hostnames, literal private IPs, and
+/// synchronously resolves DNS to reject domains pointing at private/loopback addresses.
+pub fn validate_remote_url_with_dns_sync(raw: &str, allow_private_ips: bool) -> DomainResult<Url> {
+    let url = validate_remote_url(raw, allow_private_ips)?;
+    if allow_private_ips {
+        return Ok(url);
+    }
+    let Some(host) = url.host_str() else {
+        return Err(DomainError::Validation("URL missing host".into()));
+    };
+    let clean_host = host.trim_matches(['[', ']']);
+    if clean_host.parse::<IpAddr>().is_ok() {
+        return Ok(url);
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    let addrs = (clean_host, port).to_socket_addrs().map_err(|e| {
+        DomainError::Network(format!("DNS resolution failed for {clean_host}: {e}"))
+    })?;
+    let mut resolved_any = false;
+    for sock in addrs {
+        resolved_any = true;
+        if is_private_ip(sock.ip()) {
+            return Err(DomainError::Validation(format!(
+                "refusing to fetch host '{clean_host}' resolving to private IP {}",
+                sock.ip()
+            )));
+        }
+    }
+    if !resolved_any {
+        return Err(DomainError::Network(format!(
+            "DNS returned no addresses for {clean_host}"
+        )));
+    }
+    Ok(url)
+}
+
+/// Async version of `validate_remote_url_with_dns_sync` using Tokio DNS lookup.
+pub async fn validate_remote_url_with_dns(raw: &str, allow_private_ips: bool) -> DomainResult<Url> {
+    let url = validate_remote_url(raw, allow_private_ips)?;
+    if allow_private_ips {
+        return Ok(url);
+    }
+    let Some(host) = url.host_str() else {
+        return Err(DomainError::Validation("URL missing host".into()));
+    };
+    let clean_host = host.trim_matches(['[', ']']);
+    if clean_host.parse::<IpAddr>().is_ok() {
+        return Ok(url);
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    let addrs = tokio::net::lookup_host((clean_host, port))
+        .await
+        .map_err(|e| {
+            DomainError::Network(format!("DNS resolution failed for {clean_host}: {e}"))
+        })?;
+    let mut resolved_any = false;
+    for sock in addrs {
+        resolved_any = true;
+        if is_private_ip(sock.ip()) {
+            return Err(DomainError::Validation(format!(
+                "refusing to fetch host '{clean_host}' resolving to private IP {}",
+                sock.ip()
+            )));
+        }
+    }
+    if !resolved_any {
+        return Err(DomainError::Network(format!(
+            "DNS returned no addresses for {clean_host}"
+        )));
+    }
+    Ok(url)
+}
+
+/// Builds a `reqwest::redirect::Policy` that caps redirect hops and re-validates every hop
+/// against SSRF rules (including DNS resolution) when `allow_private_ips` is false.
+pub fn ssrf_safe_redirect_policy(
+    max_hops: usize,
+    allow_private_ips: bool,
+) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= max_hops {
+            return attempt.error("too many redirects");
+        }
+        if !allow_private_ips
+            && let Err(err) = validate_remote_url_with_dns_sync(attempt.url().as_str(), false)
+        {
+            return attempt.error(err.to_string());
+        }
+        attempt.follow()
+    })
 }
 
 fn is_private_ip(ip: IpAddr) -> bool {
@@ -186,6 +285,7 @@ pub struct AuthClaims {
     pub username: String,
     pub role: UserRole,
     pub jti: String,
+    pub pwd_fp: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -194,6 +294,8 @@ struct JwtPayload {
     username: String,
     role: String,
     jti: String,
+    #[serde(default)]
+    pwd_fp: String,
     iat: u64,
     exp: u64,
 }
@@ -218,13 +320,20 @@ impl JwtTokenService {
         })
     }
 
-    pub fn issue(&self, user_id: i64, username: &str, role: UserRole) -> DomainResult<String> {
+    pub fn issue(
+        &self,
+        user_id: i64,
+        username: &str,
+        role: UserRole,
+        pwd_fp: &str,
+    ) -> DomainResult<String> {
         let now = jsonwebtoken::get_current_timestamp();
         let payload = JwtPayload {
             sub: user_id.to_string(),
             username: username.to_string(),
             role: role.as_str().to_string(),
             jti: Uuid::new_v4().to_string(),
+            pwd_fp: pwd_fp.to_string(),
             iat: now,
             exp: now.saturating_add(self.ttl_seconds),
         };
@@ -248,6 +357,7 @@ impl JwtTokenService {
             username: data.claims.username,
             role,
             jti: data.claims.jti,
+            pwd_fp: data.claims.pwd_fp,
         })
     }
 }
@@ -340,10 +450,12 @@ mod tests {
     #[test]
     fn jwt_issue_and_verify_roundtrip() {
         let jwt = JwtTokenService::try_new("test-secret-key-0123456789abcdef", 3600).unwrap();
-        let token = jwt.issue(42, "alice", UserRole::Admin).unwrap();
+        let fp = password_fingerprint("$argon2id$dummy");
+        let token = jwt.issue(42, "alice", UserRole::Admin, &fp).unwrap();
         let claims = jwt.verify(&token).unwrap();
         assert_eq!(claims.user_id, 42);
         assert_eq!(claims.username, "alice");
+        assert_eq!(claims.pwd_fp, fp);
         assert_eq!(claims.role, UserRole::Admin);
     }
 

@@ -385,4 +385,40 @@ async fn end_to_end_web_and_miniflux_v1_api() {
         .unwrap();
     assert_eq!(me_after["preferences"]["app_icon"], "amber");
     assert_eq!(me_after["preferences"]["ui_font"], "serif");
+
+    // 10. HTTPS X-Forwarded-Proto sets Secure flag on auth cookie
+    let https_login = client
+        .post(format!("{base}/api/v1/auth/login"))
+        .header("X-Forwarded-Proto", "https")
+        .json(&json!({ "username": "admin", "password": "password123" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(https_login.status(), StatusCode::OK);
+    let set_cookie = https_login
+        .headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    assert!(set_cookie.contains("Secure"));
+
+    // 11. Login rate limiter rejects after repeated failures
+    for _ in 0..10 {
+        let bad = client
+            .post(format!("{base}/api/v1/auth/login"))
+            .header("X-Real-IP", "198.51.100.42")
+            .json(&json!({ "username": "admin", "password": "wrong-password" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+    }
+    let blocked = client
+        .post(format!("{base}/api/v1/auth/login"))
+        .header("X-Real-IP", "198.51.100.42")
+        .json(&json!({ "username": "admin", "password": "password123" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
 }

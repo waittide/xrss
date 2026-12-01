@@ -1,8 +1,10 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::io::Read;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
+use regex::Regex;
 use reqwest::blocking::Client as BlockingClient;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
@@ -12,7 +14,7 @@ use url::Url;
 
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::plugin::{PluginManifest, PluginRouteMeta, PluginSettingField};
-use crate::infra::security::validate_remote_url;
+use crate::infra::security::{ssrf_safe_redirect_policy, validate_remote_url_with_dns_sync};
 use crate::plugin::render::{PluginFeedData, PluginFeedItem};
 
 const MAX_PLUGIN_MEMORY_BYTES: usize = 32 * 1024 * 1024;
@@ -22,11 +24,40 @@ const MAX_PLUGIN_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const DEFAULT_PLUGIN_TIMEOUT: Duration = Duration::from_secs(20);
 const DEFAULT_UA: &str = "XRSS-Hub/0.1 (+https://github.com/waittide/xrss)";
 
+static EXPORT_DEFAULT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bexport\s+default\s+").expect("valid regex"));
+
+static PLUGIN_HTTP_PUBLIC: LazyLock<BlockingClient> = LazyLock::new(|| {
+    BlockingClient::builder()
+        .timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(8))
+        .redirect(ssrf_safe_redirect_policy(5, false))
+        .build()
+        .expect("plugin public http client")
+});
+
+static PLUGIN_HTTP_PRIVATE: LazyLock<BlockingClient> = LazyLock::new(|| {
+    BlockingClient::builder()
+        .timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(8))
+        .redirect(ssrf_safe_redirect_policy(5, true))
+        .build()
+        .expect("plugin private http client")
+});
+
+fn shared_plugin_http_client(allow_private_ips: bool) -> &'static BlockingClient {
+    if allow_private_ips {
+        &PLUGIN_HTTP_PRIVATE
+    } else {
+        &PLUGIN_HTTP_PUBLIC
+    }
+}
+
 fn preprocess_plugin_source(code: &str) -> String {
     let trimmed = code.trim_start_matches('\u{feff}');
     // Replace `export default ` so standard ES module plugins work cleanly in QuickJS eval.
-    let re = regex::Regex::new(r"\bexport\s+default\s+").expect("valid regex");
-    re.replace(trimmed, "globalThis.__XRSS_PLUGIN__ = ")
+    EXPORT_DEFAULT_RE
+        .replace(trimmed, "globalThis.__XRSS_PLUGIN__ = ")
         .into_owned()
 }
 
@@ -228,28 +259,8 @@ fn execute_plugin_route_sync(
     settings: &HashMap<String, Value>,
     allow_private_ips: bool,
 ) -> DomainResult<PluginFeedData> {
-    let manifest = extract_plugin_manifest(code)?;
     let normalized_req = format!("/{}", route_path.trim_matches('/'));
-    let mut matched: Option<(usize, HashMap<String, String>)> = None;
-    for (idx, r) in manifest.routes.iter().enumerate() {
-        if let Some(params) = match_route_pattern(&r.path, &normalized_req) {
-            matched = Some((idx, params));
-            break;
-        }
-    }
-    let (route_idx, params) = matched.ok_or_else(|| {
-        DomainError::NotFound(format!(
-            "no route in plugin '{}' matched '{}'",
-            manifest.id, normalized_req
-        ))
-    })?;
-
-    let http_client = BlockingClient::builder()
-        .timeout(Duration::from_secs(12))
-        .connect_timeout(Duration::from_secs(8))
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .build()
-        .map_err(|e| DomainError::Internal(format!("plugin http client init failed: {e}")))?;
+    let http_client = shared_plugin_http_client(allow_private_ips);
     let req_counter = Arc::new(AtomicUsize::new(0));
 
     let (_rt, ctx) = new_sandboxed_runtime(DEFAULT_PLUGIN_TIMEOUT)?;
@@ -260,7 +271,6 @@ fn execute_plugin_route_sync(
             .map_err(|e| format_js_error("definePlugin init error", e))?;
 
         // Native HTTP bridge: __xrss_http_request(method, url, headersJson, bodyStr) -> JSON string
-        let client_ref = http_client.clone();
         let counter_ref = req_counter.clone();
         let http_fn = Function::new(
             ctx.clone(),
@@ -273,7 +283,7 @@ fn execute_plugin_route_sync(
                     .to_string();
                 }
                 match perform_plugin_http(
-                    &client_ref,
+                    http_client,
                     &method,
                     &url,
                     &headers_json,
@@ -389,11 +399,54 @@ fn execute_plugin_route_sync(
             .set("__xrss_resolve_url", resolve_url_fn)
             .map_err(|e| DomainError::Internal(format!("set __xrss_resolve_url failed: {e}")))?;
 
-        // Evaluate plugin module
+        // Evaluate plugin module ONCE and match route directly in the same QuickJS sandbox
         let wrapped = preprocess_plugin_source(code);
         ctx.eval::<(), _>(wrapped.as_bytes())
             .catch(&ctx)
             .map_err(|e| format_js_error("plugin evaluation failed", e))?;
+
+        let route_meta_json: String = ctx
+            .eval(
+                r#"
+                (function() {
+                    const p = globalThis.__XRSS_PLUGIN__;
+                    if (!p || typeof p !== 'object') {
+                        throw new Error('Plugin must export default definePlugin({ ... })');
+                    }
+                    const id = String(p.id || '').trim();
+                    const paths = Array.isArray(p.routes)
+                        ? p.routes.map((r) => {
+                            const raw = String((r && r.path) || '');
+                            return raw.startsWith('/') ? raw : '/' + raw;
+                        })
+                        : [];
+                    return JSON.stringify({ id, paths });
+                })()
+                "#,
+            )
+            .catch(&ctx)
+            .map_err(|e| format_js_error("plugin route inspection failed", e))?;
+
+        #[derive(serde::Deserialize)]
+        struct QuickRoutes {
+            id: String,
+            paths: Vec<String>,
+        }
+        let quick_routes: QuickRoutes = serde_json::from_str(&route_meta_json)
+            .map_err(|e| DomainError::Parse(format!("invalid plugin route metadata: {e}")))?;
+        let mut matched: Option<(usize, HashMap<String, String>)> = None;
+        for (idx, pat) in quick_routes.paths.iter().enumerate() {
+            if let Some(params) = match_route_pattern(pat, &normalized_req) {
+                matched = Some((idx, params));
+                break;
+            }
+        }
+        let (route_idx, params) = matched.ok_or_else(|| {
+            DomainError::NotFound(format!(
+                "no route in plugin '{}' matched '{}'",
+                quick_routes.id, normalized_req
+            ))
+        })?;
 
         // Build ctx object and invoke route handler (supports sync or async Promise return)
         let params_json = serde_json::to_string(&params).unwrap_or_else(|_| "{}".into());
@@ -610,7 +663,8 @@ fn perform_plugin_http(
     body: &str,
     allow_private_ips: bool,
 ) -> Result<Value, String> {
-    let url = validate_remote_url(raw_url, allow_private_ips).map_err(|e| e.to_string())?;
+    let url =
+        validate_remote_url_with_dns_sync(raw_url, allow_private_ips).map_err(|e| e.to_string())?;
     let mut headers = HeaderMap::new();
     headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
 
@@ -642,8 +696,16 @@ fn perform_plugin_http(
                 .map(|vs| (k.as_str().to_string(), vs.to_string()))
         })
         .collect();
-    let bytes = resp
-        .bytes()
+    if let Some(len) = resp.content_length()
+        && len > MAX_PLUGIN_RESPONSE_BYTES as u64
+    {
+        return Err(format!(
+            "HTTP response exceeds limit ({MAX_PLUGIN_RESPONSE_BYTES} bytes)"
+        ));
+    }
+    let mut bytes = Vec::new();
+    resp.take((MAX_PLUGIN_RESPONSE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
         .map_err(|e| format!("failed to read HTTP body: {e}"))?;
     if bytes.len() > MAX_PLUGIN_RESPONSE_BYTES {
         return Err(format!(

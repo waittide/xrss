@@ -13,7 +13,7 @@ use url::Url;
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::rss::DiscoveredFeed;
 use crate::feed::parser::{ParsedFeed, parse_feed};
-use crate::infra::security::{sha256_hex, validate_remote_url};
+use crate::infra::security::{sha256_hex, ssrf_safe_redirect_policy, validate_remote_url_with_dns};
 
 const DEFAULT_USER_AGENT: &str = "XRSS/0.1 (+https://github.com/waittide/xrss)";
 const MAX_FEED_BYTES: usize = 10 * 1024 * 1024;
@@ -65,7 +65,7 @@ impl FeedFetcher {
         let client = Client::builder()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::limited(5))
+            .redirect(ssrf_safe_redirect_policy(5, allow_private_ips))
             .build()
             .map_err(|e| DomainError::Internal(format!("failed to build HTTP client: {e}")))?;
         Ok(Self {
@@ -79,7 +79,7 @@ impl FeedFetcher {
         raw_url: &str,
         opts: &FetchOptions,
     ) -> DomainResult<FetchOutcome> {
-        let url = validate_remote_url(raw_url, self.allow_private_ips)?;
+        let url = validate_remote_url_with_dns(raw_url, self.allow_private_ips).await?;
         let ua = opts
             .user_agent
             .as_deref()
@@ -141,16 +141,7 @@ impl FeedFetcher {
             .unwrap_or_default()
             .to_string();
 
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| DomainError::Network(format!("failed to read feed body: {e}")))?;
-        if bytes.len() > MAX_FEED_BYTES {
-            return Err(DomainError::Network(format!(
-                "feed payload exceeds limit ({} bytes)",
-                bytes.len()
-            )));
-        }
+        let bytes = read_response_bytes_limited(resp, MAX_FEED_BYTES, "feed payload").await?;
 
         let text = decode_body(&bytes, &content_type);
         let feed = parse_feed(&text, &final_url)?;
@@ -164,7 +155,7 @@ impl FeedFetcher {
 
     /// Discovers RSS/Atom/JSON feed URLs from either a direct feed URL or an HTML page.
     pub async fn discover(&self, raw_url: &str) -> DomainResult<Vec<DiscoveredFeed>> {
-        let url = validate_remote_url(raw_url, self.allow_private_ips)?;
+        let url = validate_remote_url_with_dns(raw_url, self.allow_private_ips).await?;
         let resp = self
             .client
             .get(url.clone())
@@ -186,13 +177,7 @@ impl FeedFetcher {
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default()
             .to_string();
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| DomainError::Network(format!("failed to read discover body: {e}")))?;
-        if bytes.len() > MAX_FEED_BYTES {
-            return Err(DomainError::Network("response body too large".into()));
-        }
+        let bytes = read_response_bytes_limited(resp, MAX_FEED_BYTES, "discover response").await?;
 
         let body = decode_body(&bytes, &content_type);
         if let Ok(parsed) = parse_feed(&body, final_url.as_str()) {
@@ -233,7 +218,8 @@ impl FeedFetcher {
         }
 
         for candidate in candidates {
-            let Ok(url) = validate_remote_url(&candidate, self.allow_private_ips) else {
+            let Ok(url) = validate_remote_url_with_dns(&candidate, self.allow_private_ips).await
+            else {
                 continue;
             };
             let Ok(resp) = self
@@ -261,10 +247,10 @@ impl FeedFetcher {
                         .essence_str()
                         .to_string()
                 });
-            let Ok(bytes) = resp.bytes().await else {
+            let Ok(bytes) = read_response_bytes_limited(resp, MAX_ICON_BYTES, "icon").await else {
                 continue;
             };
-            if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
+            if bytes.is_empty() {
                 continue;
             }
             if !mime.starts_with("image/") {
@@ -287,7 +273,7 @@ impl FeedFetcher {
         raw_url: &str,
         user_agent: Option<&str>,
     ) -> DomainResult<(String, String)> {
-        let url = validate_remote_url(raw_url, self.allow_private_ips)?;
+        let url = validate_remote_url_with_dns(raw_url, self.allow_private_ips).await?;
         let ua = user_agent
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(DEFAULT_USER_AGENT);
@@ -312,19 +298,13 @@ impl FeedFetcher {
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default()
             .to_string();
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| DomainError::Network(format!("failed to read page body: {e}")))?;
-        if bytes.len() > MAX_FEED_BYTES {
-            return Err(DomainError::Network("page exceeds maximum size".into()));
-        }
+        let bytes = read_response_bytes_limited(resp, MAX_FEED_BYTES, "page").await?;
         Ok((decode_body(&bytes, &content_type), final_url))
     }
 
     /// Fetches a remote image/audio/video asset for the signed Media Proxy endpoint.
     pub async fn fetch_media(&self, raw_url: &str) -> DomainResult<ProxiedMedia> {
-        let url = validate_remote_url(raw_url, self.allow_private_ips)?;
+        let url = validate_remote_url_with_dns(raw_url, self.allow_private_ips).await?;
         let resp = self
             .client
             .get(url.clone())
@@ -358,18 +338,45 @@ impl FeedFetcher {
                 "media proxy blocked unsupported content type: {content_type}"
             )));
         }
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| DomainError::Network(format!("failed to read media bytes: {e}")))?;
-        if bytes.len() > MAX_MEDIA_PROXY_BYTES {
-            return Err(DomainError::Network("media payload exceeds limit".into()));
-        }
+        let bytes =
+            read_response_bytes_limited(resp, MAX_MEDIA_PROXY_BYTES, "media payload").await?;
         Ok(ProxiedMedia {
             content_type,
-            bytes: bytes.to_vec(),
+            bytes,
         })
     }
+}
+
+async fn read_response_bytes_limited(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> DomainResult<Vec<u8>> {
+    if let Some(len) = resp.content_length()
+        && len > max_bytes as u64
+    {
+        return Err(DomainError::Network(format!(
+            "{label} exceeds limit ({len} bytes > {max_bytes})"
+        )));
+    }
+    let initial_cap = resp
+        .content_length()
+        .map(|l| (l as usize).min(max_bytes).min(256 * 1024))
+        .unwrap_or(8 * 1024);
+    let mut buf = Vec::with_capacity(initial_cap);
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| DomainError::Network(format!("failed to read {label}: {e}")))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(DomainError::Network(format!(
+                "{label} exceeds limit ({max_bytes} bytes)"
+            )));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
 }
 
 fn decode_body(bytes: &[u8], content_type: &str) -> String {

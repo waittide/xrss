@@ -135,4 +135,20 @@ async fn toasty_sqlite_auth_opml_and_entry_queries_work() {
     let exported = rss.export_opml(admin.id).await.unwrap();
     assert!(exported.contains("This Week in Rust"));
     let _: Feed = feeds[0].clone();
+
+    // Changing password immediately invalidates previously issued JWTs
+    let (_u, old_token) = auth.login("admin", "secret123").await.unwrap();
+    assert!(auth.authenticate_jwt(&old_token).await.is_ok());
+    auth.update_user(
+        admin.id,
+        xrss_core::application::auth::UpdateUserInput {
+            password: Some("new-secret-456".to_string()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(auth.authenticate_jwt(&old_token).await.is_err());
+    let (_u2, fresh_token) = auth.login("admin", "new-secret-456").await.unwrap();
+    assert!(auth.authenticate_jwt(&fresh_token).await.is_ok());
 }

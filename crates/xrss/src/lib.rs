@@ -7,8 +7,10 @@ pub mod auth_extract;
 pub mod error;
 pub mod static_files;
 
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use axum::Router;
@@ -40,6 +42,70 @@ pub struct XrssInitOptions {
     pub enable_background_poller: bool,
 }
 
+const LOGIN_RATE_WINDOW: Duration = Duration::from_secs(300);
+const LOGIN_RATE_MAX_FAILURES: usize = 10;
+
+/// Sliding-window failed-login rate limiter protecting `/api/v1/auth/login` from brute-force attempts.
+#[derive(Clone, Default)]
+pub struct LoginRateLimiter {
+    buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+}
+
+impl LoginRateLimiter {
+    pub fn check_allowed(&self, key: &str) -> bool {
+        let Ok(mut map) = self.buckets.lock() else {
+            return true;
+        };
+        let now = Instant::now();
+        if let Some(q) = map.get_mut(key) {
+            while q
+                .front()
+                .is_some_and(|t| now.duration_since(*t) > LOGIN_RATE_WINDOW)
+            {
+                q.pop_front();
+            }
+            if q.is_empty() {
+                map.remove(key);
+                return true;
+            }
+            return q.len() < LOGIN_RATE_MAX_FAILURES;
+        }
+        true
+    }
+
+    pub fn record_failure(&self, key: &str) {
+        let Ok(mut map) = self.buckets.lock() else {
+            return;
+        };
+        let now = Instant::now();
+        if map.len() > 2048 {
+            map.retain(|_, q| {
+                while q
+                    .front()
+                    .is_some_and(|t| now.duration_since(*t) > LOGIN_RATE_WINDOW)
+                {
+                    q.pop_front();
+                }
+                !q.is_empty()
+            });
+        }
+        let q = map.entry(key.to_string()).or_default();
+        while q
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > LOGIN_RATE_WINDOW)
+        {
+            q.pop_front();
+        }
+        q.push_back(now);
+    }
+
+    pub fn clear(&self, key: &str) {
+        if let Ok(mut map) = self.buckets.lock() {
+            map.remove(key);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub auth: AuthService,
@@ -47,6 +113,7 @@ pub struct AppState {
     pub plugins: PluginService,
     pub fonts: FontService,
     pub media_proxy: MediaProxySigner,
+    pub login_limiter: LoginRateLimiter,
     pub jwt_ttl_secs: u64,
     pub polling_interval_secs: u64,
     pub allow_private_ips: bool,
@@ -81,6 +148,7 @@ impl XrssApp {
             plugins,
             fonts,
             media_proxy: MediaProxySigner::new(&config.secret),
+            login_limiter: LoginRateLimiter::default(),
             jwt_ttl_secs: config.jwt_ttl_secs,
             polling_interval_secs: config.polling_interval_secs,
             allow_private_ips: opts.allow_private_ips,

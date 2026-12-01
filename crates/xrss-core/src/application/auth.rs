@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use jiff::Timestamp;
+use tokio::sync::Mutex;
 
 use crate::domain::error::{DomainError, DomainResult};
 use crate::domain::id::next_id;
@@ -9,7 +10,8 @@ use crate::domain::rss::Category;
 use crate::domain::user::{ApiKey, User, UserPreferences, UserRole};
 use crate::infra::persistence::store::RssStore;
 use crate::infra::security::{
-    JwtTokenService, PasswordService, compute_fever_api_key, generate_api_key_token,
+    JwtTokenService, PasswordService, compute_fever_api_key, constant_time_eq,
+    generate_api_key_token, password_fingerprint,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -28,6 +30,7 @@ pub struct AuthService {
     categories: Arc<dyn CategoryRepository>,
     passwords: PasswordService,
     jwt: JwtTokenService,
+    setup_lock: Arc<Mutex<()>>,
 }
 
 impl AuthService {
@@ -43,6 +46,7 @@ impl AuthService {
             categories,
             passwords: PasswordService::default(),
             jwt,
+            setup_lock: Arc::new(Mutex::new(())),
         })
     }
 
@@ -61,6 +65,7 @@ impl AuthService {
         password: &str,
         display_name: Option<&str>,
     ) -> DomainResult<(User, String)> {
+        let _guard = self.setup_lock.lock().await;
         if self.users.count_users().await? > 0 {
             return Err(DomainError::Conflict(
                 "server is already initialized".into(),
@@ -69,7 +74,8 @@ impl AuthService {
         let user = self
             .create_user_internal(username, password, display_name, UserRole::Admin)
             .await?;
-        let token = self.jwt.issue(user.id, &user.username, user.role)?;
+        let fp = password_fingerprint(&user.password_hash);
+        let token = self.jwt.issue(user.id, &user.username, user.role, &fp)?;
         Ok((user, token))
     }
 
@@ -152,7 +158,8 @@ impl AuthService {
         user.last_login_at = Some(now);
         user.updated_at = now;
         let _ = self.users.update_user(&user).await;
-        let token = self.jwt.issue(user.id, &user.username, user.role)?;
+        let fp = password_fingerprint(&user.password_hash);
+        let token = self.jwt.issue(user.id, &user.username, user.role, &fp)?;
         Ok((user, token))
     }
 
@@ -165,6 +172,12 @@ impl AuthService {
             .ok_or_else(|| DomainError::Unauthorized("user not found".into()))?;
         if !user.is_active {
             return Err(DomainError::Unauthorized("user is disabled".into()));
+        }
+        let expected_fp = password_fingerprint(&user.password_hash);
+        if !claims.pwd_fp.is_empty() && !constant_time_eq(&claims.pwd_fp, &expected_fp) {
+            return Err(DomainError::Unauthorized(
+                "session invalidated after password change".into(),
+            ));
         }
         Ok(user)
     }
@@ -237,7 +250,8 @@ impl AuthService {
     }
 
     pub fn issue_greader_action_token(&self, user: &User) -> DomainResult<String> {
-        self.jwt.issue(user.id, &user.username, user.role)
+        let fp = password_fingerprint(&user.password_hash);
+        self.jwt.issue(user.id, &user.username, user.role, &fp)
     }
 
     pub async fn list_users(&self) -> DomainResult<Vec<User>> {
