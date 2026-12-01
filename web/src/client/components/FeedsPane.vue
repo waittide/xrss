@@ -49,11 +49,10 @@ const scrollRef = ref<HTMLElement | null>(null)
 const collapsedCats = ref<Record<string, boolean>>({})
 const sortingGroups = ref(false)
 const draggingCatId = ref<string | null>(null)
-const dragOffsetY = ref(0)
-let dragPointerId = -1
-let dragStartY = 0
-let dragLastClientY = 0
-let dragDidSwap = false
+const dropTargetCatId = ref<string | null>(null)
+const dropPosition = ref<'before' | 'after'>('before')
+let touchDragPointerId = -1
+let touchDragClientY = 0
 let dragMaxScrollTop = 0
 let autoScrollRaf: number | null = null
 const groupCardRefs = new Map<string, HTMLElement>()
@@ -70,29 +69,32 @@ function stopAutoScroll(): void {
   }
 }
 
-function cleanupWindowDragListeners(): void {
-  window.removeEventListener('pointermove', onWindowDragPointerMove)
-  window.removeEventListener('pointerup', onWindowDragPointerEnd)
-  window.removeEventListener('pointercancel', onWindowDragPointerEnd)
-  window.removeEventListener('touchmove', onWindowDragTouchMove)
+function cleanupTouchDragListeners(): void {
+  window.removeEventListener('pointermove', onTouchDragPointerMove)
+  window.removeEventListener('pointerup', onTouchDragPointerEnd)
+  window.removeEventListener('pointercancel', onTouchDragPointerEnd)
+  window.removeEventListener('touchmove', onTouchDragTouchMove)
+}
+
+function resetDragState(): void {
+  stopAutoScroll()
+  cleanupTouchDragListeners()
+  draggingCatId.value = null
+  dropTargetCatId.value = null
+  dropPosition.value = 'before'
+  touchDragPointerId = -1
 }
 
 watch(
   () => client.activeAccountId,
   () => {
-    stopAutoScroll()
-    cleanupWindowDragListeners()
+    resetDragState()
     sortingGroups.value = false
-    draggingCatId.value = null
-    dragPointerId = -1
-    dragOffsetY.value = 0
-    dragDidSwap = false
   },
 )
 
 onBeforeUnmount(() => {
-  stopAutoScroll()
-  cleanupWindowDragListeners()
+  resetDragState()
 })
 
 const ptr = usePullToRefresh(scrollRef, toRef(props, 'refreshing'), () => emit('refresh'))
@@ -165,13 +167,8 @@ function toggleAllGroups(): void {
 }
 
 function toggleSortingGroups(): void {
-  stopAutoScroll()
-  cleanupWindowDragListeners()
+  resetDragState()
   sortingGroups.value = !sortingGroups.value
-  draggingCatId.value = null
-  dragPointerId = -1
-  dragOffsetY.value = 0
-  dragDidSwap = false
 }
 
 function moveCategory(fromIdx: number, toIdx: number, persist = true): void {
@@ -185,76 +182,101 @@ function moveCategory(fromIdx: number, toIdx: number, persist = true): void {
   client.setCategoryOrder(list, persist)
 }
 
-function clampDragOffset(rawOffset: number): number {
-  const catId = draggingCatId.value
-  if (!catId) return rawOffset
-  const cats = orderedCategories.value
-  if (cats.length <= 1) return 0
-  const dragEl = groupCardRefs.get(catId)
-  const firstEl = groupCardRefs.get(cats[0]!.id)
-  const lastEl = groupCardRefs.get(cats[cats.length - 1]!.id)
-  if (!dragEl || !firstEl || !lastEl) return rawOffset
-
-  const curOffset = dragOffsetY.value
-  const dragRect = dragEl.getBoundingClientRect()
-  const firstRect = firstEl.getBoundingClientRect()
-  const lastRect = lastEl.getBoundingClientRect()
-
-  const naturalDragTop = dragRect.top - curOffset
-  const naturalDragBottom = dragRect.bottom - curOffset
-  const naturalFirstTop =
-    cats[0]!.id === catId ? naturalDragTop : firstRect.top
-  const naturalLastBottom =
-    cats[cats.length - 1]!.id === catId ? naturalDragBottom : lastRect.bottom
-
-  const minOffset = naturalFirstTop - naturalDragTop - 8
-  const maxOffset = naturalLastBottom - naturalDragBottom + 8
-  return Math.max(minOffset, Math.min(maxOffset, rawOffset))
+function applyDropOrder(fromId: string, targetId: string, pos: 'before' | 'after'): void {
+  if (fromId === targetId) return
+  const current = orderedCategories.value.map((c) => c.id)
+  const fromIdx = current.indexOf(fromId)
+  if (fromIdx < 0) return
+  const next = [...current]
+  const [moved] = next.splice(fromIdx, 1)
+  if (!moved) return
+  let targetIdx = next.indexOf(targetId)
+  if (targetIdx < 0) return
+  if (pos === 'after') targetIdx += 1
+  next.splice(targetIdx, 0, moved)
+  if (next.every((id, idx) => id === current[idx])) return
+  client.setCategoryOrder(next, true)
 }
 
-function checkDragSwap(clientY: number): void {
-  if (!draggingCatId.value) return
-  const cats = orderedCategories.value
-  const idx = cats.findIndex((c) => c.id === draggingCatId.value)
-  if (idx === -1) return
-
-  const dragEl = groupCardRefs.get(draggingCatId.value)
-  const dragRect = dragEl?.getBoundingClientRect()
-  const naturalDragTop = dragRect ? dragRect.top - dragOffsetY.value : null
-
-  if (idx > 0) {
-    const prev = cats[idx - 1]!
-    const prevRect = groupCardRefs.get(prev.id)?.getBoundingClientRect()
-    if (prevRect && clientY < prevRect.top + prevRect.height * 0.55) {
-      const step =
-        naturalDragTop !== null && naturalDragTop > prevRect.top
-          ? naturalDragTop - prevRect.top
-          : prevRect.height + 14
-      moveCategory(idx, idx - 1, false)
-      dragDidSwap = true
-      dragStartY -= step
-      dragOffsetY.value = clampDragOffset(clientY - dragStartY)
-      return
-    }
+// Desktop HTML5 Drag & Drop (aligned with xmedia OnlineSourceCard)
+function onCategoryDragStart(catId: string, ev: DragEvent): void {
+  if (!sortingGroups.value || orderedCategories.value.length <= 1) {
+    ev.preventDefault()
+    return
   }
-  if (idx < cats.length - 1) {
-    const next = cats[idx + 1]!
-    const nextRect = groupCardRefs.get(next.id)?.getBoundingClientRect()
-    if (nextRect && clientY > nextRect.top + nextRect.height * 0.45) {
-      const step =
-        naturalDragTop !== null && nextRect.top > naturalDragTop
-          ? nextRect.top - naturalDragTop
-          : nextRect.height + 14
-      moveCategory(idx, idx + 1, false)
-      dragDidSwap = true
-      dragStartY += step
-      dragOffsetY.value = clampDragOffset(clientY - dragStartY)
-    }
+  draggingCatId.value = catId
+  dropTargetCatId.value = null
+  if (ev.dataTransfer) {
+    ev.dataTransfer.effectAllowed = 'move'
+    ev.dataTransfer.setData('text/plain', catId)
   }
 }
 
-function stepAutoScroll(): void {
-  if (!draggingCatId.value) {
+function onCategoryDragOver(catId: string, ev: DragEvent): void {
+  if (!sortingGroups.value || !draggingCatId.value || draggingCatId.value === catId) return
+  ev.preventDefault()
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move'
+  const el = ev.currentTarget as HTMLElement | null
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    dropPosition.value = ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  }
+  dropTargetCatId.value = catId
+}
+
+function onCategoryDragLeave(catId: string, ev: DragEvent): void {
+  const el = ev.currentTarget as HTMLElement | null
+  if (el && ev.relatedTarget instanceof Node && el.contains(ev.relatedTarget)) return
+  if (dropTargetCatId.value === catId) dropTargetCatId.value = null
+}
+
+function onCategoryDrop(targetCatId: string, ev: DragEvent): void {
+  ev.preventDefault()
+  const fromId = draggingCatId.value || ev.dataTransfer?.getData('text/plain') || null
+  const pos = dropPosition.value
+  resetDragState()
+  if (!fromId || !sortingGroups.value) return
+  applyDropOrder(fromId, targetCatId, pos)
+}
+
+// Touch / Pen fallback using the same insertion-indicator model (no floating translateY)
+function updateTouchDropTarget(clientY: number): void {
+  const fromId = draggingCatId.value
+  if (!fromId) return
+  const cats = orderedCategories.value
+  let bestId: string | null = null
+  let bestPos: 'before' | 'after' = 'before'
+  let minDist = Number.POSITIVE_INFINITY
+
+  for (const cat of cats) {
+    const el = groupCardRefs.get(cat.id)
+    if (!el) continue
+    const rect = el.getBoundingClientRect()
+    const mid = rect.top + rect.height / 2
+    if (clientY >= rect.top - 8 && clientY <= rect.bottom + 8) {
+      bestId = cat.id
+      bestPos = clientY < mid ? 'before' : 'after'
+      minDist = 0
+      break
+    }
+    const dist = Math.abs(clientY - mid)
+    if (dist < minDist) {
+      minDist = dist
+      bestId = cat.id
+      bestPos = clientY < mid ? 'before' : 'after'
+    }
+  }
+
+  if (!bestId || bestId === fromId) {
+    dropTargetCatId.value = null
+    return
+  }
+  dropTargetCatId.value = bestId
+  dropPosition.value = bestPos
+}
+
+function stepTouchAutoScroll(): void {
+  if (!draggingCatId.value || touchDragPointerId === -1) {
     autoScrollRaf = null
     return
   }
@@ -263,82 +285,70 @@ function stepAutoScroll(): void {
     const rect = container.getBoundingClientRect()
     const edge = 64
     let speed = 0
-    if (dragLastClientY < rect.top + edge && container.scrollTop > 0) {
-      const ratio = Math.min(1, Math.max(0, (rect.top + edge - dragLastClientY) / edge))
+    if (touchDragClientY < rect.top + edge && container.scrollTop > 0) {
+      const ratio = Math.min(1, Math.max(0, (rect.top + edge - touchDragClientY) / edge))
       speed = -Math.ceil(3 + ratio * 11)
     } else if (
-      dragLastClientY > rect.bottom - edge &&
+      touchDragClientY > rect.bottom - edge &&
       container.scrollTop < dragMaxScrollTop
     ) {
-      const ratio = Math.min(1, Math.max(0, (dragLastClientY - (rect.bottom - edge)) / edge))
+      const ratio = Math.min(1, Math.max(0, (touchDragClientY - (rect.bottom - edge)) / edge))
       speed = Math.ceil(3 + ratio * 11)
     }
     if (speed !== 0) {
-      const before = container.scrollTop
-      const target = Math.max(0, Math.min(dragMaxScrollTop, before + speed))
-      container.scrollTop = target
-      const delta = container.scrollTop - before
-      if (delta !== 0) {
-        dragStartY -= delta
-        dragOffsetY.value = clampDragOffset(dragLastClientY - dragStartY)
-        checkDragSwap(dragLastClientY)
+      const target = Math.max(0, Math.min(dragMaxScrollTop, container.scrollTop + speed))
+      if (target !== container.scrollTop) {
+        container.scrollTop = target
+        updateTouchDropTarget(touchDragClientY)
       }
     }
   }
-  autoScrollRaf = requestAnimationFrame(stepAutoScroll)
+  autoScrollRaf = requestAnimationFrame(stepTouchAutoScroll)
 }
 
-function onWindowDragTouchMove(e: TouchEvent): void {
-  if (draggingCatId.value) {
+function onTouchDragTouchMove(e: TouchEvent): void {
+  if (touchDragPointerId !== -1) {
     e.preventDefault()
   }
 }
 
-function onWindowDragPointerMove(e: PointerEvent): void {
-  if (!draggingCatId.value || e.pointerId !== dragPointerId) return
+function onTouchDragPointerMove(e: PointerEvent): void {
+  if (e.pointerId !== touchDragPointerId) return
   e.preventDefault()
-  dragLastClientY = e.clientY
-  dragOffsetY.value = clampDragOffset(e.clientY - dragStartY)
-  checkDragSwap(e.clientY)
+  touchDragClientY = e.clientY
+  updateTouchDropTarget(e.clientY)
 }
 
-function onWindowDragPointerEnd(e: PointerEvent): void {
-  if (e.pointerId !== dragPointerId) return
-  stopAutoScroll()
-  cleanupWindowDragListeners()
-  if (dragDidSwap) {
-    client.setCategoryOrder(
-      orderedCategories.value.map((c) => c.id),
-      true,
-    )
+function onTouchDragPointerEnd(e: PointerEvent): void {
+  if (e.pointerId !== touchDragPointerId) return
+  const fromId = draggingCatId.value
+  const targetId = dropTargetCatId.value
+  const pos = dropPosition.value
+  resetDragState()
+  if (fromId && targetId) {
+    applyDropOrder(fromId, targetId, pos)
   }
-  draggingCatId.value = null
-  dragPointerId = -1
-  dragOffsetY.value = 0
-  dragDidSwap = false
 }
 
 function onDragHandlePointerDown(catId: string, e: PointerEvent): void {
-  if (!sortingGroups.value) return
+  if (!sortingGroups.value || orderedCategories.value.length <= 1) return
+  // Mouse uses native HTML5 draggable on the card (identical to xmedia).
+  if (e.pointerType === 'mouse') return
   e.preventDefault()
   e.stopPropagation()
-  stopAutoScroll()
-  cleanupWindowDragListeners()
+  resetDragState()
   const container = scrollRef.value
   dragMaxScrollTop = container
     ? Math.max(0, container.scrollHeight - container.clientHeight)
     : 0
   draggingCatId.value = catId
-  dragPointerId = e.pointerId
-  dragStartY = e.clientY
-  dragLastClientY = e.clientY
-  dragOffsetY.value = 0
-  dragDidSwap = false
-  window.addEventListener('pointermove', onWindowDragPointerMove, { passive: false })
-  window.addEventListener('pointerup', onWindowDragPointerEnd)
-  window.addEventListener('pointercancel', onWindowDragPointerEnd)
-  window.addEventListener('touchmove', onWindowDragTouchMove, { passive: false })
-  autoScrollRaf = requestAnimationFrame(stepAutoScroll)
+  touchDragPointerId = e.pointerId
+  touchDragClientY = e.clientY
+  window.addEventListener('pointermove', onTouchDragPointerMove, { passive: false })
+  window.addEventListener('pointerup', onTouchDragPointerEnd)
+  window.addEventListener('pointercancel', onTouchDragPointerEnd)
+  window.addEventListener('touchmove', onTouchDragTouchMove, { passive: false })
+  autoScrollRaf = requestAnimationFrame(stepTouchAutoScroll)
 }
 
 function toggleCategoryCollapse(catId: string): void {
@@ -572,23 +582,38 @@ function onScrollMouseUp(): void {
           v-for="(cat, catIdx) in orderedCategories"
           :key="cat.id"
           :ref="(el) => setGroupCardRef(cat.id, el as HTMLElement | null)"
-          class="rounded-corner-xl-increased md:rounded-corner-xl bg-surface-container-low overflow-hidden border transition-shadow"
-          :class="
-            draggingCatId === cat.id
-              ? 'relative z-20 border-primary/50 shadow-elevation-3 bg-surface-container'
-              : 'border-outline-variant/20'
-          "
-          :style="
-            draggingCatId === cat.id
-              ? { transform: `translateY(${dragOffsetY}px)` }
-              : undefined
-          "
+          :draggable="sortingGroups && orderedCategories.length > 1"
+          class="relative"
+          @dragstart="onCategoryDragStart(cat.id, $event)"
+          @dragover="onCategoryDragOver(cat.id, $event)"
+          @dragleave="onCategoryDragLeave(cat.id, $event)"
+          @drop="onCategoryDrop(cat.id, $event)"
+          @dragend="resetDragState"
         >
+          <!-- MD3 Insertion Drop Indicator (aligned with xmedia OnlineSourceCard) -->
+          <div
+            v-if="sortingGroups && dropTargetCatId === cat.id && dropPosition === 'before'"
+            class="pointer-events-none absolute -top-2 right-3 left-3 z-10 h-0.5 rounded-corner-full bg-primary"
+          />
+          <div
+            v-if="sortingGroups && dropTargetCatId === cat.id && dropPosition === 'after'"
+            class="pointer-events-none absolute right-3 -bottom-2 left-3 z-10 h-0.5 rounded-corner-full bg-primary"
+          />
+
+          <div
+            class="rounded-corner-xl-increased md:rounded-corner-xl bg-surface-container-low overflow-hidden border transition-opacity duration-150"
+            :class="[
+              draggingCatId === cat.id
+                ? 'opacity-40 bg-surface-container-high border-primary/40'
+                : 'border-outline-variant/20',
+              sortingGroups && orderedCategories.length > 1 ? 'cursor-grab active:cursor-grabbing' : '',
+            ]"
+          >
           <!-- Group Header Row -->
           <div
             class="group/cat flex items-center justify-between gap-2 pl-5 pr-3.5 md:pl-4 md:pr-2.5 py-4 md:py-3.5 transition-colors"
             :class="[
-              sortingGroups ? 'cursor-default pl-3! md:pl-3!' : 'cursor-pointer',
+              sortingGroups ? 'pl-3! md:pl-3!' : 'cursor-pointer',
               !sortingGroups && !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId
                 ? 'bg-secondary-container/80 text-on-secondary-container'
                 : 'text-on-surface hover:bg-on-surface/5',
@@ -604,7 +629,7 @@ function onScrollMouseUp(): void {
             <button
               v-if="sortingGroups"
               type="button"
-              title="按住拖动排序"
+              title="拖动调整分组顺序"
               class="size-7 rounded-corner-full inline-flex items-center justify-center text-on-surface-variant hover:bg-on-surface/8 cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
               @pointerdown="onDragHandlePointerDown(cat.id, $event)"
               @touchmove.prevent
@@ -615,7 +640,7 @@ function onScrollMouseUp(): void {
             <span class="text-title-medium md:text-title-small font-medium md:font-semibold truncate flex-1">
               {{ cat.title }}
             </span>
-            <div v-if="sortingGroups" class="flex items-center gap-1 shrink-0">
+            <div v-if="sortingGroups" class="flex items-center gap-1 shrink-0" @mousedown.stop>
               <button
                 type="button"
                 title="上移"
@@ -721,6 +746,7 @@ function onScrollMouseUp(): void {
                 {{ feed.unread_count }}
               </span>
             </div>
+          </div>
           </div>
         </div>
 
