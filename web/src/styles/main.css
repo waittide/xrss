@@ -697,3 +697,22 @@ a,
   margin: 0.25rem 0;
   display: inline-block;
 }
+.xrss-prose table a:not(.xrss-link-media),
+.rss-prose table a:not(.xrss-link-media) {
+  overflow-wrap: break-word;
+  word-break: normal;
+  padding: 0;
+  margin: 0;
+}
+.xrss-prose .xrss-col-compact,
+.rss-prose .xrss-col-compact {
+  white-space: nowrap;
+}
+.xrss-prose .xrss-col-medium,
+.rss-prose .xrss-col-medium {
+  min-width: 8.5rem;
+}
+.xrss-prose .xrss-col-wide,
+.rss-prose .xrss-col-wide {
+  min-width: 14rem;
+}

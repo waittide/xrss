@@ -95,6 +95,42 @@ export function enhanceArticleHtml(
     if (table.parentElement?.closest('table, .xrss-table-wrap')) continue
     // Strip fixed pixel width attributes that prevent responsive table sizing.
     table.removeAttribute('width')
+
+    // Classify simple columns by max content length so short columns (dates/tags) stay single-line
+    // and medium/long columns keep readable min-widths instead of getting crushed into vertical strips.
+    const rows = Array.from(table.querySelectorAll('tr'))
+    const colMaxLen: number[] = []
+    for (const row of rows) {
+      let colIdx = 0
+      for (const cell of Array.from(row.children)) {
+        if (cell.tagName !== 'TD' && cell.tagName !== 'TH') continue
+        const span = Math.max(1, Number.parseInt(cell.getAttribute('colspan') || '1', 10) || 1)
+        if (span === 1) {
+          const textLen = (cell.textContent || '').replace(/\s+/g, ' ').trim().length
+          colMaxLen[colIdx] = Math.max(colMaxLen[colIdx] ?? 0, textLen)
+        }
+        colIdx += span
+      }
+    }
+    for (const row of rows) {
+      let colIdx = 0
+      for (const cell of Array.from(row.children)) {
+        if (cell.tagName !== 'TD' && cell.tagName !== 'TH') continue
+        const span = Math.max(1, Number.parseInt(cell.getAttribute('colspan') || '1', 10) || 1)
+        if (span === 1) {
+          const maxLen = colMaxLen[colIdx] ?? 0
+          if (maxLen > 0 && maxLen <= 12) {
+            cell.classList.add('xrss-col-compact')
+          } else if (maxLen <= 28) {
+            cell.classList.add('xrss-col-medium')
+          } else {
+            cell.classList.add('xrss-col-wide')
+          }
+        }
+        colIdx += span
+      }
+    }
+
     const wrap = doc.createElement('div')
     wrap.className = 'xrss-table-wrap'
     table.parentNode?.insertBefore(wrap, table)
