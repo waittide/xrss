@@ -22,13 +22,13 @@ import {
 } from '@/theme/md3'
 
 export const SEED_PRESETS = [
-  { name: '钴蓝', hex: '#0b57d0' },
-  { name: '青黛', hex: '#006a6a' },
-  { name: '森绿', hex: '#1b6d3f' },
-  { name: '紫韵', hex: '#6750a4' },
-  { name: '陶红', hex: '#a83c26' },
-  { name: '琥珀', hex: '#8f5400' },
-  { name: '玫红', hex: '#9c3663' },
+  { name: '钴蓝', labelKey: 'settings.seedCobalt', hex: '#0b57d0' },
+  { name: '青黛', labelKey: 'settings.seedTeal', hex: '#006a6a' },
+  { name: '森绿', labelKey: 'settings.seedForest', hex: '#1b6d3f' },
+  { name: '紫韵', labelKey: 'settings.seedViolet', hex: '#6750a4' },
+  { name: '陶红', labelKey: 'settings.seedTerracotta', hex: '#a83c26' },
+  { name: '琥珀', labelKey: 'settings.seedAmber', hex: '#8f5400' },
+  { name: '玫红', labelKey: 'settings.seedRose', hex: '#9c3663' },
 ] as const
 
 const STORAGE_KEY = 'xrss.preferences'
@@ -40,6 +40,7 @@ export interface StoredThemePrefs {
   app_icon?: AppIconId
   ui_font?: string
   show_nav_labels?: boolean
+  show_title_suffix?: boolean
   language?: string
 }
 
@@ -86,6 +87,7 @@ export const useThemeStore = defineStore('theme', () => {
   const appIcon = ref<AppIconId>(normalizeAppIcon(initial.app_icon))
   const uiFont = ref<string>(typeof initial.ui_font === 'string' ? initial.ui_font : '')
   const showNavLabels = ref<boolean>(initial.show_nav_labels !== false)
+  const showTitleSuffix = ref<boolean>(initial.show_title_suffix !== false)
 
   const media =
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null
@@ -159,6 +161,10 @@ export const useThemeStore = defineStore('theme', () => {
     writeStored({ show_nav_labels: next })
   })
 
+  watch(showTitleSuffix, (next) => {
+    writeStored({ show_title_suffix: next })
+  })
+
   function hydratePreferences(prefs: Partial<StoredThemePrefs>): void {
     hydrating = true
     try {
@@ -180,6 +186,9 @@ export const useThemeStore = defineStore('theme', () => {
       if (typeof prefs.show_nav_labels === 'boolean') {
         showNavLabels.value = prefs.show_nav_labels
       }
+      if (typeof prefs.show_title_suffix === 'boolean') {
+        showTitleSuffix.value = prefs.show_title_suffix
+      }
       applyThemeNow()
       applyDocumentFavicon(appIcon.value)
       applyUiFontNow()
@@ -195,6 +204,7 @@ export const useThemeStore = defineStore('theme', () => {
             app_icon: appIcon.value,
             ui_font: uiFont.value,
             show_nav_labels: showNavLabels.value,
+            show_title_suffix: showTitleSuffix.value,
             ...(typeof prefs.language === 'string' ? { language: prefs.language } : {}),
           }),
         )
@@ -234,6 +244,10 @@ export const useThemeStore = defineStore('theme', () => {
     showNavLabels.value = enabled
   }
 
+  function setShowTitleSuffix(enabled: boolean): void {
+    showTitleSuffix.value = enabled
+  }
+
   function setLanguage(lang: string): void {
     writeStored({ language: lang })
   }
@@ -246,6 +260,7 @@ export const useThemeStore = defineStore('theme', () => {
     appIconSrc,
     uiFont,
     showNavLabels,
+    showTitleSuffix,
     isDark,
     hydratePreferences,
     setMode,
@@ -254,6 +269,7 @@ export const useThemeStore = defineStore('theme', () => {
     setAppIcon,
     setUiFont,
     setShowNavLabels,
+    setShowTitleSuffix,
     setLanguage,
   }
 })

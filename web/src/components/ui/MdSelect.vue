@@ -8,6 +8,8 @@ export interface MdSelectOption {
   description?: string
   badge?: string | number
   previewFont?: string
+  iconSrc?: string
+  colorSwatch?: string
 }
 
 const props = withDefaults(
@@ -212,8 +214,21 @@ const triggerClasses = computed(() => {
       @click="toggleMenu"
       @keydown="onTriggerKeydown"
     >
-      <span class="truncate" :class="selectedOption ? 'text-on-surface' : 'text-on-surface-variant'">
-        {{ selectedOption?.label || placeholder || '—' }}
+      <span class="flex items-center gap-2 min-w-0 flex-1">
+        <img
+          v-if="selectedOption?.iconSrc"
+          :src="selectedOption.iconSrc"
+          alt=""
+          class="size-5 rounded-corner-xs shrink-0"
+        />
+        <span
+          v-else-if="selectedOption?.colorSwatch"
+          class="size-4 rounded-corner-full shrink-0 border border-outline-variant/50"
+          :style="{ backgroundColor: selectedOption.colorSwatch }"
+        />
+        <span class="truncate" :class="selectedOption ? 'text-on-surface' : 'text-on-surface-variant'">
+          {{ selectedOption?.label || placeholder || '—' }}
+        </span>
       </span>
       <LuChevronDown
         class="size-4 shrink-0 text-on-surface-variant transition-transform duration-150"
@@ -261,6 +276,17 @@ const triggerClasses = computed(() => {
             @mouseenter="highlightedIdx = idx"
             @click="selectOption(opt)"
           >
+            <img
+              v-if="opt.iconSrc"
+              :src="opt.iconSrc"
+              alt=""
+              class="size-6 rounded-corner-sm shrink-0 shadow-elevation-1"
+            />
+            <span
+              v-else-if="opt.colorSwatch"
+              class="size-4.5 rounded-corner-full shrink-0 border border-outline-variant/50"
+              :style="{ backgroundColor: opt.colorSwatch }"
+            />
             <div class="min-w-0 flex-1">
               <div
                 class="text-body-medium truncate"

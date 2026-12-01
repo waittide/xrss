@@ -12,7 +12,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "XRSS Reader",
+        "title": "XRSS",
         "width": 1280,
         "height": 840,
         "minWidth": 390,

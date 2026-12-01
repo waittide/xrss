@@ -150,11 +150,17 @@ pub fn run() {
                 #[cfg(desktop)]
                 {
                     builder = builder
-                        .title("XRSS Reader")
+                        .title("XRSS")
                         .inner_size(1280.0, 840.0)
                         .min_inner_size(390.0, 640.0)
                         .resizable(true)
-                        .center();
+                        .center()
+                        .on_document_title_changed(|window, title| {
+                            let trimmed = title.trim();
+                            if !trimmed.is_empty() {
+                                let _ = window.set_title(trimmed);
+                            }
+                        });
                 }
                 builder.build()?
             };

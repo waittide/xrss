@@ -41,6 +41,9 @@ export const useAuthStore = defineStore('auth', () => {
     if (typeof u.preferences.ui_font === 'string') {
       theme.setUiFont(u.preferences.ui_font)
     }
+    if (typeof u.preferences.show_title_suffix === 'boolean') {
+      theme.setShowTitleSuffix(u.preferences.show_title_suffix)
+    }
   }
 
   async function bootstrap(): Promise<void> {

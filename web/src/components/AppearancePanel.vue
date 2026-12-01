@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuCheck, LuTrash2, LuUpload } from 'vue-icons-plus/lu'
+import { LuTrash2, LuUpload } from 'vue-icons-plus/lu'
 import {
   MdCard,
   MdColorPicker,
@@ -47,6 +47,7 @@ function syncPrefsToServer(): void {
         language: String(locale.value),
         app_icon: theme.appIcon,
         ui_font: theme.uiFont,
+        show_title_suffix: theme.showTitleSuffix,
       },
     })
     .catch(() => {})
@@ -62,6 +63,41 @@ const languageOptions = [
   { value: 'zh-CN', label: '简体中文' },
   { value: 'en-US', label: 'English' },
 ]
+
+const appIconOptions = computed(() =>
+  APP_ICON_PRESETS.map((preset) => ({
+    value: preset.id,
+    label: t(preset.labelKey),
+    iconSrc: preset.src,
+  })),
+)
+
+const seedColorOptions = computed(() => {
+  const presets = SEED_PRESETS.map((preset) => ({
+    value: preset.hex,
+    label: t(preset.labelKey),
+    colorSwatch: preset.hex,
+  }))
+  const current = theme.seed.toLowerCase()
+  const matched = presets.some((p) => p.value.toLowerCase() === current)
+  if (!matched && theme.seed) {
+    return [
+      {
+        value: theme.seed,
+        label: `${t('settings.seedCustom')} (${theme.seed})`,
+        colorSwatch: theme.seed,
+      },
+      ...presets,
+    ]
+  }
+  return presets
+})
+
+const selectedSeedOptionValue = computed(() => {
+  const current = theme.seed.toLowerCase()
+  const match = SEED_PRESETS.find((p) => p.hex.toLowerCase() === current)
+  return match ? match.hex : theme.seed
+})
 
 const uiFontOptions = computed(() => [
   {
@@ -109,6 +145,11 @@ function onUiFontChange(val: string): void {
 
 function onAmoledChange(val: boolean): void {
   theme.setAmoledDark(val)
+  syncPrefsToServer()
+}
+
+function onShowTitleSuffixChange(val: boolean): void {
+  theme.setShowTitleSuffix(val)
   syncPrefsToServer()
 }
 
@@ -165,7 +206,7 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-4">
-    <!-- Mode, Language & App Font -->
+    <!-- Mode, Language, Font, Icon & Theme Color -->
     <MdCard variant="filled" padding="lg" class="flex flex-col gap-4">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MdSelect
@@ -192,6 +233,30 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
         />
       </div>
 
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+        <MdSelect
+          :model-value="theme.appIcon"
+          :label="t('settings.appIcon')"
+          :options="appIconOptions"
+          @update:model-value="onAppIconChange"
+        />
+
+        <div class="flex items-end gap-2 min-w-0">
+          <MdSelect
+            class="flex-1 min-w-0"
+            :model-value="selectedSeedOptionValue"
+            :label="t('settings.seedColor')"
+            :options="seedColorOptions"
+            @update:model-value="onSeedChange"
+          />
+          <MdColorPicker
+            :model-value="theme.seed"
+            :label="t('settings.customSeed')"
+            @update:model-value="onSeedChange"
+          />
+        </div>
+      </div>
+
       <MdSwitch
         :model-value="theme.amoledDark"
         :label="t('settings.amoledDark')"
@@ -205,65 +270,13 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
         :description="t('settings.showNavLabelsHint')"
         @update:model-value="theme.setShowNavLabels"
       />
-    </MdCard>
 
-    <!-- App Icon Picker -->
-    <MdCard variant="filled" padding="lg" class="flex flex-col gap-3">
-      <h3 class="text-title-medium text-on-surface">{{ t('settings.appIcon') }}</h3>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <button
-          v-for="preset in APP_ICON_PRESETS"
-          :key="preset.id"
-          type="button"
-          class="flex items-center gap-3 p-3 rounded-corner-lg border transition-colors cursor-pointer text-left"
-          :class="
-            theme.appIcon === preset.id
-              ? 'bg-secondary-container/75 border-primary text-on-secondary-container'
-              : 'bg-surface-container-low border-outline-variant/40 text-on-surface hover:bg-surface-container-high'
-          "
-          @click="onAppIconChange(preset.id)"
-        >
-          <img
-            :src="preset.src"
-            :alt="t(preset.labelKey)"
-            class="size-10 rounded-corner-md shrink-0 shadow-elevation-1"
-          />
-          <span class="text-label-large font-medium truncate flex-1">{{ t(preset.labelKey) }}</span>
-          <LuCheck v-if="theme.appIcon === preset.id" class="size-4 text-primary shrink-0" />
-        </button>
-      </div>
-    </MdCard>
-
-    <!-- Dynamic Seed Color -->
-    <MdCard variant="filled" padding="lg">
-      <h3 class="text-title-medium text-on-surface mb-3">{{ t('settings.seedColor') }}</h3>
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          v-for="preset in SEED_PRESETS"
-          :key="preset.hex"
-          type="button"
-          :title="preset.name"
-          class="size-11 rounded-corner-full flex items-center justify-center transition-transform hover:scale-105 cursor-pointer border-2"
-          :class="
-            theme.seed.toLowerCase() === preset.hex.toLowerCase()
-              ? 'border-on-surface scale-105'
-              : 'border-transparent'
-          "
-          :style="{ backgroundColor: preset.hex }"
-          @click="onSeedChange(preset.hex)"
-        >
-          <LuCheck
-            v-if="theme.seed.toLowerCase() === preset.hex.toLowerCase()"
-            class="size-5 text-white"
-          />
-        </button>
-
-        <MdColorPicker
-          :model-value="theme.seed"
-          :label="t('settings.customSeed')"
-          @update:model-value="onSeedChange"
-        />
-      </div>
+      <MdSwitch
+        :model-value="theme.showTitleSuffix"
+        :label="t('settings.showTitleSuffix')"
+        :description="t('settings.showTitleSuffixHint')"
+        @update:model-value="onShowTitleSuffixChange"
+      />
     </MdCard>
 
     <!-- Custom Server Fonts Management -->

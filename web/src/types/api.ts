@@ -16,6 +16,7 @@ export interface UserPreferences {
   cjk_reading_speed: number
   ui_font?: string
   app_icon?: string
+  show_title_suffix?: boolean
 }
 
 export interface CustomFontDto {

@@ -51,6 +51,7 @@ pub struct UserPreferences {
     pub cjk_reading_speed: u32,
     pub ui_font: String,
     pub app_icon: String,
+    pub show_title_suffix: bool,
     pub plugin_markets: Vec<String>,
 }
 
@@ -71,6 +72,7 @@ impl Default for UserPreferences {
             cjk_reading_speed: 500,
             ui_font: String::new(),
             app_icon: "cobalt".to_string(),
+            show_title_suffix: true,
             plugin_markets: vec![DEFAULT_MARKET_INDEX_URL.to_string()],
         }
     }

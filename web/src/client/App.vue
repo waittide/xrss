@@ -32,7 +32,7 @@ import { useNavigationStack } from './composables/useNavigationStack'
 import { useClientStore, type FlowFilter } from './stores/client'
 import { htmlToPlainText } from './utils/reading'
 
-const { locale } = useI18n()
+const { t, locale } = useI18n()
 const theme = useThemeStore()
 const client = useClientStore()
 const snackbar = useSnackbarStore()
@@ -135,6 +135,27 @@ watch(settingsOpen, (open) => {
   }
 })
 
+watch(
+  [settingsOpen, () => client.filter, () => theme.showTitleSuffix, locale],
+  () => {
+    if (typeof document === 'undefined') return
+    const appName = t('app.name')
+    if (!theme.showTitleSuffix) {
+      document.title = appName
+      return
+    }
+    const key = settingsOpen.value
+      ? 'nav.settings'
+      : client.filter === 'unread'
+        ? 'nav.unread'
+        : client.filter === 'starred'
+          ? 'nav.starred'
+          : 'nav.all'
+    document.title = `${appName} - ${t(key)}`
+  },
+  { immediate: true },
+)
+
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
   try {
@@ -166,6 +187,9 @@ onMounted(async () => {
       }
       if (typeof diskPrefs.show_nav_labels === 'boolean') {
         mergedTheme.show_nav_labels = diskPrefs.show_nav_labels
+      }
+      if (typeof diskPrefs.show_title_suffix === 'boolean') {
+        mergedTheme.show_title_suffix = diskPrefs.show_title_suffix
       }
       if (typeof diskPrefs.language === 'string') {
         mergedTheme.language = diskPrefs.language
