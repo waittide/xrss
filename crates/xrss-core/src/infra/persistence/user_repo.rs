@@ -241,6 +241,33 @@ impl RssStore {
         Ok(())
     }
 
+    pub async fn update_api_key_description(
+        &self,
+        user_id: i64,
+        id: i64,
+        description: &str,
+    ) -> DomainResult<Option<ApiKey>> {
+        let mut db = self.db.clone();
+        let Some(mut m) = ApiKeyModel::filter_by_id(id)
+            .first()
+            .exec(&mut db)
+            .await
+            .map_err(|e| db_err("probe api key", e))?
+        else {
+            return Ok(None);
+        };
+        if m.user_id != user_id {
+            return Ok(None);
+        }
+        m.update()
+            .description(description.to_string())
+            .exec(&mut db)
+            .await
+            .map_err(|e| db_err("update api key", e))?;
+        m.description = description.to_string();
+        Ok(Some(Self::api_key_from_model(m)))
+    }
+
     pub async fn delete_api_key(&self, user_id: i64, id: i64) -> DomainResult<bool> {
         let mut db = self.db.clone();
         let Some(m) = ApiKeyModel::filter_by_id(id)
@@ -319,6 +346,17 @@ impl UserRepository for RssStore {
 
     fn touch_api_key_last_used(&self, id: i64, now: Timestamp) -> BoxFuture<'_, DomainResult<()>> {
         Box::pin(async move { RssStore::touch_api_key_last_used(self, id, now).await })
+    }
+
+    fn update_api_key_description<'a>(
+        &'a self,
+        user_id: i64,
+        id: i64,
+        description: &'a str,
+    ) -> BoxFuture<'a, DomainResult<Option<ApiKey>>> {
+        Box::pin(async move {
+            RssStore::update_api_key_description(self, user_id, id, description).await
+        })
     }
 
     fn delete_api_key(&self, user_id: i64, id: i64) -> BoxFuture<'_, DomainResult<bool>> {

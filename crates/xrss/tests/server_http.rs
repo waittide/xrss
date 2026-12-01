@@ -147,6 +147,41 @@ async fn end_to_end_web_and_miniflux_v1_api() {
     let key_body: Value = key_resp.json().await.unwrap();
     let api_key = key_body["token"].as_str().unwrap().to_string();
 
+    // 3b. Unlabeled API key creation + label update via PATCH
+    let unlabeled_resp = client
+        .post(format!("{base}/api/v1/api-keys"))
+        .bearer_auth(&jwt)
+        .json(&json!({ "description": "" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unlabeled_resp.status(), StatusCode::CREATED);
+    let unlabeled_body: Value = unlabeled_resp.json().await.unwrap();
+    let unlabeled_id = unlabeled_body["id"].as_i64().unwrap();
+    assert_eq!(unlabeled_body["description"], "");
+
+    let patched_resp = client
+        .patch(format!("{base}/api/v1/api-keys/{unlabeled_id}"))
+        .bearer_auth(&jwt)
+        .json(&json!({ "description": "Mobile" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patched_resp.status(), StatusCode::OK);
+    let patched_body: Value = patched_resp.json().await.unwrap();
+    assert_eq!(patched_body["description"], "Mobile");
+
+    let cleared_resp = client
+        .patch(format!("{base}/api/v1/api-keys/{unlabeled_id}"))
+        .bearer_auth(&jwt)
+        .json(&json!({ "description": "" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cleared_resp.status(), StatusCode::OK);
+    let cleared_body: Value = cleared_resp.json().await.unwrap();
+    assert_eq!(cleared_body["description"], "");
+
     // 4. Miniflux /v1/me via X-Auth-Token
     let me: Value = client
         .get(format!("{base}/v1/me"))

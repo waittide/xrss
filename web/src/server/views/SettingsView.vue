@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LuCopy, LuPlus, LuTrash2, LuUsers } from 'vue-icons-plus/lu'
+import { LuCopy, LuPencil, LuPlus, LuTrash2, LuUsers } from 'vue-icons-plus/lu'
 import { apiRequest } from '@/api/http'
 import AppearancePanel from '@/components/AppearancePanel.vue'
 import {
@@ -29,6 +29,9 @@ const activeTab = ref<SettingsTab>('appearance')
 const apiKeys = ref<ApiKeyDto[]>([])
 const newKeyDesc = ref('')
 const creatingKey = ref(false)
+const editingKey = ref<ApiKeyDto | null>(null)
+const editKeyDesc = ref('')
+const savingKeyEdit = ref(false)
 
 const users = ref<UserDto[]>([])
 const createUserOpen = ref(false)
@@ -63,7 +66,6 @@ onMounted(() => {
 })
 
 async function handleCreateApiKey(): Promise<void> {
-  if (!newKeyDesc.value.trim()) return
   creatingKey.value = true
   try {
     const key = await apiRequest<ApiKeyDto>('/api/v1/api-keys', {
@@ -77,6 +79,29 @@ async function handleCreateApiKey(): Promise<void> {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   } finally {
     creatingKey.value = false
+  }
+}
+
+function openEditApiKey(key: ApiKeyDto): void {
+  editingKey.value = key
+  editKeyDesc.value = key.description
+}
+
+async function handleSaveApiKeyEdit(): Promise<void> {
+  if (!editingKey.value) return
+  savingKeyEdit.value = true
+  try {
+    const updated = await apiRequest<ApiKeyDto>(`/api/v1/api-keys/${editingKey.value.id}`, {
+      method: 'PATCH',
+      body: { description: editKeyDesc.value.trim() },
+    })
+    apiKeys.value = apiKeys.value.map((k) => (k.id === updated.id ? updated : k))
+    editingKey.value = null
+    snackbar.show(t('common.saved'))
+  } catch (err) {
+    snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    savingKeyEdit.value = false
   }
 }
 
@@ -195,15 +220,27 @@ async function copyText(text: string): Promise<void> {
               <div
                 v-for="key in apiKeys"
                 :key="key.id"
-                class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container"
+                class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container min-w-0"
               >
-                <div class="min-w-0">
-                  <div class="text-label-large text-on-surface">{{ key.description }}</div>
-                  <code class="text-body-small text-primary break-all">{{ key.token }}</code>
-                </div>
-                <div class="flex items-center gap-1 shrink-0">
+                <span
+                  v-if="key.description.trim()"
+                  :title="key.description"
+                  class="px-2 py-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small font-medium shrink-0 max-w-28 truncate"
+                >
+                  {{ key.description }}
+                </span>
+                <code
+                  :title="key.token"
+                  class="text-body-small text-primary truncate flex-1 min-w-0"
+                >
+                  {{ key.token }}
+                </code>
+                <div class="flex items-center gap-0.5 shrink-0">
                   <MdIconButton :title="t('settings.copy')" @click="copyText(key.token)">
                     <LuCopy class="size-4" />
+                  </MdIconButton>
+                  <MdIconButton :title="t('feeds.edit')" @click="openEditApiKey(key)">
+                    <LuPencil class="size-4" />
                   </MdIconButton>
                   <MdIconButton :title="t('common.delete')" @click="handleDeleteApiKey(key.id)">
                     <LuTrash2 class="size-4 text-error" />
@@ -230,11 +267,19 @@ async function copyText(text: string): Promise<void> {
           </div>
           <div
             v-if="overview?.protocols.fever.api_key"
-            class="flex items-center justify-between gap-2 px-3.5 py-2 rounded-corner-md bg-surface-container"
+            class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container min-w-0"
           >
-            <span class="text-label-small text-on-surface-variant shrink-0">Fever API Key:</span>
-            <code class="text-body-small text-primary break-all flex-1">{{ overview.protocols.fever.api_key }}</code>
+            <span class="px-2 py-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small font-medium shrink-0">
+              Fever API Key
+            </span>
+            <code
+              :title="overview.protocols.fever.api_key"
+              class="text-body-small text-primary truncate flex-1 min-w-0"
+            >
+              {{ overview.protocols.fever.api_key }}
+            </code>
             <MdIconButton
+              class="shrink-0"
               :title="t('settings.copy')"
               @click="copyText(overview.protocols.fever.api_key!)"
             >
@@ -332,6 +377,20 @@ async function copyText(text: string): Promise<void> {
         </MdCard>
       </div>
     </div>
+
+    <!-- Edit API Key Tag Dialog -->
+    <MdDialog :open="editingKey !== null" :title="t('settings.editApiKey')" @close="editingKey = null">
+      <MdTextField
+        v-model="editKeyDesc"
+        :label="t('settings.apiKeyLabel')"
+        :placeholder="t('settings.apiKeyPlaceholder')"
+        @keydown.enter.prevent="handleSaveApiKeyEdit"
+      />
+      <template #actions>
+        <MdButton variant="text" @click="editingKey = null">{{ t('common.cancel') }}</MdButton>
+        <MdButton :loading="savingKeyEdit" @click="handleSaveApiKeyEdit">{{ t('common.save') }}</MdButton>
+      </template>
+    </MdDialog>
 
     <!-- Create User Dialog -->
     <MdDialog :open="createUserOpen" :title="t('settings.createUser')" @close="createUserOpen = false">

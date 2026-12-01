@@ -45,7 +45,10 @@ pub fn web_api_router() -> Router<AppState> {
             "/api-keys",
             get(list_api_keys_handler).post(create_api_key_handler),
         )
-        .route("/api-keys/{key_id}", delete(delete_api_key_handler))
+        .route(
+            "/api-keys/{key_id}",
+            patch(update_api_key_handler).delete(delete_api_key_handler),
+        )
         .route(
             "/categories",
             get(list_categories_handler).post(create_category_handler),
@@ -399,6 +402,7 @@ async fn list_api_keys_handler(
 
 #[derive(Deserialize)]
 struct CreateApiKeyPayload {
+    #[serde(default)]
     description: String,
 }
 
@@ -412,6 +416,19 @@ async fn create_api_key_handler(
         .create_api_key(user.id, &body.description)
         .await?;
     Ok((StatusCode::CREATED, Json(json!(key))))
+}
+
+async fn update_api_key_handler(
+    AuthUser(user): AuthUser,
+    State(state): State<AppState>,
+    Path(key_id): Path<i64>,
+    Json(body): Json<CreateApiKeyPayload>,
+) -> ApiResult<Json<Value>> {
+    let key = state
+        .auth
+        .update_api_key(user.id, key_id, &body.description)
+        .await?;
+    Ok(Json(json!(key)))
 }
 
 async fn delete_api_key_handler(

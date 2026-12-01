@@ -345,16 +345,13 @@ impl AuthService {
 
     pub async fn create_api_key(&self, user_id: i64, description: &str) -> DomainResult<ApiKey> {
         let desc = description.trim();
-        if desc.is_empty() {
-            return Err(DomainError::Validation(
-                "API key description cannot be empty".into(),
-            ));
-        }
-        let existing = self.users.list_api_keys(user_id).await?;
-        if existing.iter().any(|k| k.description == desc) {
-            return Err(DomainError::Conflict(format!(
-                "API key description '{desc}' already exists"
-            )));
+        if !desc.is_empty() {
+            let existing = self.users.list_api_keys(user_id).await?;
+            if existing.iter().any(|k| k.description == desc) {
+                return Err(DomainError::Conflict(format!(
+                    "API key description '{desc}' already exists"
+                )));
+            }
         }
         let key = ApiKey {
             id: next_id(),
@@ -366,6 +363,30 @@ impl AuthService {
         };
         self.users.insert_api_key(&key).await?;
         Ok(key)
+    }
+
+    pub async fn update_api_key(
+        &self,
+        user_id: i64,
+        key_id: i64,
+        description: &str,
+    ) -> DomainResult<ApiKey> {
+        let desc = description.trim();
+        if !desc.is_empty() {
+            let existing = self.users.list_api_keys(user_id).await?;
+            if existing
+                .iter()
+                .any(|k| k.id != key_id && k.description == desc)
+            {
+                return Err(DomainError::Conflict(format!(
+                    "API key description '{desc}' already exists"
+                )));
+            }
+        }
+        self.users
+            .update_api_key_description(user_id, key_id, desc)
+            .await?
+            .ok_or_else(|| DomainError::NotFound(format!("api key {key_id}")))
     }
 
     pub async fn delete_api_key(&self, user_id: i64, key_id: i64) -> DomainResult<()> {

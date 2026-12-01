@@ -37,6 +37,12 @@ pub trait UserRepository: Send + Sync {
     ) -> BoxFuture<'a, DomainResult<Option<ApiKey>>>;
     fn insert_api_key<'a>(&'a self, key: &'a ApiKey) -> BoxFuture<'a, DomainResult<()>>;
     fn touch_api_key_last_used(&self, id: i64, now: Timestamp) -> BoxFuture<'_, DomainResult<()>>;
+    fn update_api_key_description<'a>(
+        &'a self,
+        user_id: i64,
+        id: i64,
+        description: &'a str,
+    ) -> BoxFuture<'a, DomainResult<Option<ApiKey>>>;
     fn delete_api_key(&self, user_id: i64, id: i64) -> BoxFuture<'_, DomainResult<bool>>;
 }
 
