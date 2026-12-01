@@ -208,7 +208,7 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
   <div class="flex flex-col gap-4">
     <!-- Mode, Language, Font, Icon & Theme Color -->
     <MdCard variant="filled" padding="lg" class="flex flex-col gap-4">
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <MdSelect
           :model-value="theme.mode"
           :label="t('settings.themeMode')"
@@ -233,7 +233,7 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
         />
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-end">
         <MdSelect
           :model-value="theme.appIcon"
           :label="t('settings.appIcon')"

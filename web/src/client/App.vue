@@ -63,11 +63,19 @@ const onCompactMediaChange = (ev: MediaQueryListEvent) => {
 }
 compactMedia?.addEventListener('change', onCompactMediaChange)
 
+const settingsStackedMedia =
+  typeof window !== 'undefined' ? window.matchMedia('(max-width: 767.98px)') : null
+const isSettingsStacked = ref(settingsStackedMedia ? settingsStackedMedia.matches : false)
+const onSettingsStackedChange = (ev: MediaQueryListEvent) => {
+  isSettingsStacked.value = ev.matches
+}
+settingsStackedMedia?.addEventListener('change', onSettingsStackedChange)
+
 const navigationDepth = computed(() => {
   let depth = 0
   if (settingsOpen.value) {
     depth += 1
-    if (isCompactViewport.value && settingsInDetail.value) {
+    if (isSettingsStacked.value && settingsInDetail.value) {
       depth += 1
     }
   } else if (isCompactViewport.value) {
@@ -114,7 +122,7 @@ function handleSystemBackStep(): void {
     return
   }
   if (settingsOpen.value) {
-    if (isCompactViewport.value && settingsInDetail.value) {
+    if (isSettingsStacked.value && settingsInDetail.value) {
       settingsInDetail.value = false
     } else {
       settingsOpen.value = false
@@ -244,6 +252,7 @@ watch(
 
 onBeforeUnmount(() => {
   compactMedia?.removeEventListener('change', onCompactMediaChange)
+  settingsStackedMedia?.removeEventListener('change', onSettingsStackedChange)
   window.removeEventListener('keydown', onGlobalKeydown)
   registerNativeIconSync(null)
   registerNativePrefsSync(null)

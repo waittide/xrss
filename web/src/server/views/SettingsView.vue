@@ -3,11 +3,11 @@ import { computed, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  LuActivity,
   LuArrowLeft,
   LuArrowUpDown,
   LuChevronRight,
   LuCopy,
+  LuInfo,
   LuLink,
   LuLogOut,
   LuPalette,
@@ -19,10 +19,13 @@ import {
   LuUsers,
 } from 'vue-icons-plus/lu'
 import { apiRequest } from '@/api/http'
+import DesktopFilterRail from '@/client/components/DesktopFilterRail.vue'
+import SubscribeModal from '@/client/components/SubscribeModal.vue'
 import {
   buildReaderFontOptions,
   resolveReaderFontFamily,
   useClientStore,
+  type FlowFilter,
   type ReaderFontFamily,
   type ReaderWidth,
 } from '@/client/stores/client'
@@ -77,7 +80,7 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: 'opml', labelKey: 'settings.tabOpml', icon: LuArrowUpDown },
   { id: 'protocols', labelKey: 'settings.tabProtocols', icon: LuLink },
   { id: 'users', labelKey: 'settings.tabUsers', icon: LuUsers, adminOnly: true },
-  { id: 'overview', labelKey: 'settings.tabOverview', icon: LuActivity },
+  { id: 'overview', labelKey: 'settings.tabOverview', icon: LuInfo },
 ]
 
 const visibleSections = computed(() =>
@@ -106,6 +109,7 @@ const activeSection = ref<SettingsSection>(
 )
 const mobileShowDetail = ref<boolean>(parseSectionQuery(route.query.section) !== null)
 const isScrolled = ref(false)
+const subscribeModalOpen = ref(false)
 
 const activeSectionDef = computed(
   () =>
@@ -144,7 +148,7 @@ function selectSection(section: SettingsSection): void {
 
 function handleTopBack(): void {
   const isCompact =
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 839.98px)').matches
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 767.98px)').matches
   if (isCompact && mobileShowDetail.value) {
     mobileShowDetail.value = false
     isScrolled.value = false
@@ -155,6 +159,11 @@ function handleTopBack(): void {
     }
     return
   }
+  void router.push({ name: 'home' })
+}
+
+function handleRailFilter(next: FlowFilter): void {
+  client.filter = next
   void router.push({ name: 'home' })
 }
 
@@ -222,6 +231,9 @@ async function loadData(): Promise<void> {
 onMounted(() => {
   void loadData()
   void loadServerFonts()
+  if (!client.sidebar.categories.length) {
+    void client.loadSidebar().catch(() => {})
+  }
 })
 
 function openCreateApiKey(): void {
@@ -331,33 +343,43 @@ async function copyText(text: string): Promise<void> {
 </script>
 
 <template>
-  <div class="h-dvh w-full flex flex-col overflow-hidden bg-surface text-on-surface select-text">
-    <!-- Unified Single MD3 Top App Bar (blends with surface, elevates on scroll) -->
-    <header
-      class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[env(safe-area-inset-top)] shrink-0 select-none transition-colors duration-150"
-      :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
-    >
-      <div class="flex items-center gap-1.5 min-w-0">
-        <MdIconButton :title="t('common.back')" @click="handleTopBack">
-          <LuArrowLeft class="size-5" />
-        </MdIconButton>
-        <span class="text-title-large font-medium text-on-surface truncate md:hidden">
-          {{ mobileShowDetail ? t(activeSectionDef.labelKey) : t('settings.title') }}
-        </span>
-        <span class="hidden md:inline text-title-large font-medium text-on-surface">
-          {{ t('settings.title') }}
-        </span>
-      </div>
-    </header>
+  <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-text">
+    <!-- Persistent Desktop Left Filter Rail (Option A) -->
+    <DesktopFilterRail
+      :settings-open="true"
+      @select-filter="handleRailFilter"
+      @open-subscribe="subscribeModalOpen = true"
+      @toggle-settings="router.push({ name: 'home' })"
+    />
 
-    <!-- Scrollable Content Container -->
-    <div
-      class="flex-1 min-h-0 overflow-y-auto px-4 pb-8 pt-2 sm:px-6 lg:px-8"
-      @scroll.capture="onContentScroll"
-    >
-      <div class="w-full max-w-6xl mx-auto">
-        <!-- MD3 Single-Level List-Detail Grid -->
-        <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[224px_minmax(0,1fr)] md:gap-8">
+    <section class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+      <!-- Compact Top App Bar (< md only; Desktop uses persistent left rail) -->
+      <header
+        class="flex md:hidden items-center justify-between gap-2 min-h-14 px-3 pt-[env(safe-area-inset-top)] shrink-0 select-none transition-colors duration-150"
+        :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
+      >
+        <div class="flex items-center gap-1.5 min-w-0">
+          <MdIconButton
+            :class="mobileShowDetail ? '' : 'sm:hidden'"
+            :title="t('common.back')"
+            @click="handleTopBack"
+          >
+            <LuArrowLeft class="size-5" />
+          </MdIconButton>
+          <span class="text-title-large font-medium text-on-surface truncate">
+            {{ mobileShowDetail ? t(activeSectionDef.labelKey) : t('settings.title') }}
+          </span>
+        </div>
+      </header>
+
+      <!-- Scrollable Content Container -->
+      <div
+        class="flex-1 min-h-0 overflow-y-auto px-4 pb-8 pt-2 md:pt-6 sm:px-6 lg:px-8"
+        @scroll.capture="onContentScroll"
+      >
+        <div class="w-full max-w-6xl mx-auto">
+          <!-- MD3 Single-Level List-Detail Grid -->
+          <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[224px_minmax(0,1fr)] md:gap-7 lg:gap-8">
           <!-- Left List Pane -->
           <nav
             :aria-label="t('settings.title')"
@@ -699,7 +721,10 @@ async function copyText(text: string): Promise<void> {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </section>
+
+    <SubscribeModal :open="subscribeModalOpen" @close="subscribeModalOpen = false" />
 
     <!-- Create API Key Dialog -->
     <MdDialog :open="createKeyOpen" :title="t('settings.createApiKey')" @close="createKeyOpen = false">
