@@ -54,6 +54,7 @@ let dragPointerId = -1
 let dragStartY = 0
 let dragLastClientY = 0
 let dragDidSwap = false
+let dragMaxScrollTop = 0
 let autoScrollRaf: number | null = null
 const groupCardRefs = new Map<string, HTMLElement>()
 
@@ -184,6 +185,33 @@ function moveCategory(fromIdx: number, toIdx: number, persist = true): void {
   client.setCategoryOrder(list, persist)
 }
 
+function clampDragOffset(rawOffset: number): number {
+  const catId = draggingCatId.value
+  if (!catId) return rawOffset
+  const cats = orderedCategories.value
+  if (cats.length <= 1) return 0
+  const dragEl = groupCardRefs.get(catId)
+  const firstEl = groupCardRefs.get(cats[0]!.id)
+  const lastEl = groupCardRefs.get(cats[cats.length - 1]!.id)
+  if (!dragEl || !firstEl || !lastEl) return rawOffset
+
+  const curOffset = dragOffsetY.value
+  const dragRect = dragEl.getBoundingClientRect()
+  const firstRect = firstEl.getBoundingClientRect()
+  const lastRect = lastEl.getBoundingClientRect()
+
+  const naturalDragTop = dragRect.top - curOffset
+  const naturalDragBottom = dragRect.bottom - curOffset
+  const naturalFirstTop =
+    cats[0]!.id === catId ? naturalDragTop : firstRect.top
+  const naturalLastBottom =
+    cats[cats.length - 1]!.id === catId ? naturalDragBottom : lastRect.bottom
+
+  const minOffset = naturalFirstTop - naturalDragTop - 8
+  const maxOffset = naturalLastBottom - naturalDragBottom + 8
+  return Math.max(minOffset, Math.min(maxOffset, rawOffset))
+}
+
 function checkDragSwap(clientY: number): void {
   if (!draggingCatId.value) return
   const cats = orderedCategories.value
@@ -205,7 +233,7 @@ function checkDragSwap(clientY: number): void {
       moveCategory(idx, idx - 1, false)
       dragDidSwap = true
       dragStartY -= step
-      dragOffsetY.value = clientY - dragStartY
+      dragOffsetY.value = clampDragOffset(clientY - dragStartY)
       return
     }
   }
@@ -220,7 +248,7 @@ function checkDragSwap(clientY: number): void {
       moveCategory(idx, idx + 1, false)
       dragDidSwap = true
       dragStartY += step
-      dragOffsetY.value = clientY - dragStartY
+      dragOffsetY.value = clampDragOffset(clientY - dragStartY)
     }
   }
 }
@@ -240,18 +268,19 @@ function stepAutoScroll(): void {
       speed = -Math.ceil(3 + ratio * 11)
     } else if (
       dragLastClientY > rect.bottom - edge &&
-      container.scrollTop + container.clientHeight < container.scrollHeight
+      container.scrollTop < dragMaxScrollTop
     ) {
       const ratio = Math.min(1, Math.max(0, (dragLastClientY - (rect.bottom - edge)) / edge))
       speed = Math.ceil(3 + ratio * 11)
     }
     if (speed !== 0) {
       const before = container.scrollTop
-      container.scrollTop = before + speed
+      const target = Math.max(0, Math.min(dragMaxScrollTop, before + speed))
+      container.scrollTop = target
       const delta = container.scrollTop - before
       if (delta !== 0) {
         dragStartY -= delta
-        dragOffsetY.value = dragLastClientY - dragStartY
+        dragOffsetY.value = clampDragOffset(dragLastClientY - dragStartY)
         checkDragSwap(dragLastClientY)
       }
     }
@@ -269,7 +298,7 @@ function onWindowDragPointerMove(e: PointerEvent): void {
   if (!draggingCatId.value || e.pointerId !== dragPointerId) return
   e.preventDefault()
   dragLastClientY = e.clientY
-  dragOffsetY.value = e.clientY - dragStartY
+  dragOffsetY.value = clampDragOffset(e.clientY - dragStartY)
   checkDragSwap(e.clientY)
 }
 
@@ -295,6 +324,10 @@ function onDragHandlePointerDown(catId: string, e: PointerEvent): void {
   e.stopPropagation()
   stopAutoScroll()
   cleanupWindowDragListeners()
+  const container = scrollRef.value
+  dragMaxScrollTop = container
+    ? Math.max(0, container.scrollHeight - container.clientHeight)
+    : 0
   draggingCatId.value = catId
   dragPointerId = e.pointerId
   dragStartY = e.clientY
@@ -691,8 +724,24 @@ function onScrollMouseUp(): void {
           </div>
         </div>
 
+        <div
+          v-if="client.loadingSidebar && client.sidebar.feeds.length === 0 && orderedCategories.length === 0"
+          class="flex flex-col gap-3 pt-1"
+          aria-busy="true"
+        >
+          <div
+            v-for="n in 3"
+            :key="n"
+            class="rounded-corner-xl bg-surface-container-low border border-outline-variant/20 p-4 animate-pulse flex flex-col gap-2.5"
+          >
+            <div class="h-4 w-28 rounded-corner-full bg-surface-container-high" />
+            <div class="h-3.5 w-4/5 rounded-corner-sm bg-surface-container-high/75" />
+            <div class="h-3.5 w-3/5 rounded-corner-sm bg-surface-container-high/60" />
+          </div>
+        </div>
+
         <MdEmptyState
-          v-if="!client.loadingSidebar && client.sidebar.feeds.length === 0 && orderedCategories.length === 0"
+          v-else-if="!client.loadingSidebar && client.sidebar.feeds.length === 0 && orderedCategories.length === 0"
           title="尚未添加订阅"
           description="点击右上角加号添加订阅源，或下拉刷新同步云端账户。"
           class="py-10"
