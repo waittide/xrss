@@ -254,7 +254,12 @@ function stripExcerpt(html: string): string {
       <div class="flex flex-col gap-2.5 p-3.5 border-b border-outline-variant/40 bg-surface-container-low">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <h1 class="text-title-large font-medium text-on-surface truncate">{{ pageTitle }}</h1>
+            <h1
+              class="text-title-large font-medium text-on-surface truncate"
+              :class="activeFeedId || activeCategoryId ? 'block' : 'hidden sm:block'"
+            >
+              {{ pageTitle }}
+            </h1>
             <span class="text-label-medium text-on-surface-variant shrink-0">
               ({{ rss.totalEntries }})
             </span>

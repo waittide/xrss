@@ -438,9 +438,9 @@ function switchTab(next: 'installed' | 'market'): void {
     <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
       <!-- Header -->
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 class="text-headline-medium font-medium text-on-surface">{{ t('plugins.title') }}</h1>
-          <p class="text-body-medium text-on-surface-variant mt-1">{{ t('plugins.subtitle') }}</p>
+        <div class="min-w-0">
+          <h1 class="hidden sm:block text-headline-medium font-medium text-on-surface">{{ t('plugins.title') }}</h1>
+          <p class="text-body-medium text-on-surface-variant sm:mt-1">{{ t('plugins.subtitle') }}</p>
         </div>
         <MdButton @click="openNewPlugin">
           <LuUpload class="size-4" />

@@ -108,6 +108,7 @@ function backToSectionList(): void {
 }
 
 const apiKeys = ref<ApiKeyDto[]>([])
+const createKeyOpen = ref(false)
 const newKeyDesc = ref('')
 const creatingKey = ref(false)
 const editingKey = ref<ApiKeyDto | null>(null)
@@ -146,6 +147,11 @@ onMounted(() => {
   void loadData()
 })
 
+function openCreateApiKey(): void {
+  newKeyDesc.value = ''
+  createKeyOpen.value = true
+}
+
 async function handleCreateApiKey(): Promise<void> {
   creatingKey.value = true
   try {
@@ -155,6 +161,7 @@ async function handleCreateApiKey(): Promise<void> {
     })
     apiKeys.value.unshift(key)
     newKeyDesc.value = ''
+    createKeyOpen.value = false
     snackbar.show(t('common.saved'))
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
@@ -244,20 +251,20 @@ async function copyText(text: string): Promise<void> {
 <template>
   <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
     <div class="w-full max-w-6xl mx-auto flex flex-col gap-5">
-      <!-- Page Header (Desktop always; Mobile only on list view) -->
+      <!-- Page Header (Hidden on < sm where ServerLayout top bar already owns the title) -->
       <h1
         class="text-headline-medium font-medium text-on-surface"
-        :class="mobileShowDetail ? 'hidden md:block' : 'block'"
+        :class="mobileShowDetail ? 'hidden md:block' : 'hidden sm:block'"
       >
         {{ t('settings.title') }}
       </h1>
 
-      <!-- Mobile Detail Back Header -->
+      <!-- Medium Viewport (600-839px) Detail Back Header -->
       <div
         v-if="mobileShowDetail"
-        class="flex items-center gap-2 md:hidden"
+        class="hidden sm:flex md:hidden items-center gap-2"
       >
-        <MdIconButton :title="t('settings.title')" @click="backToSectionList">
+        <MdIconButton :title="t('common.back')" @click="backToSectionList">
           <LuArrowLeft class="size-5" />
         </MdIconButton>
         <h1 class="text-title-large font-medium text-on-surface truncate">
@@ -332,24 +339,18 @@ async function copyText(text: string): Promise<void> {
                   Active
                 </span>
               </div>
-              <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container-highest">
-                <code class="text-body-small text-on-surface break-all">{{ origin }}</code>
-                <MdIconButton :title="t('settings.copy')" @click="copyText(origin)">
+              <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0">
+                <code :title="origin" class="text-body-small text-on-surface truncate flex-1 min-w-0">{{ origin }}</code>
+                <MdIconButton class="shrink-0" :title="t('settings.copy')" @click="copyText(origin)">
                   <LuCopy class="size-4" />
                 </MdIconButton>
               </div>
 
               <!-- Merged API Keys section -->
-              <div class="border-t border-outline-variant/40 pt-3 mt-1 flex flex-col gap-3">
-                <div class="text-title-small text-on-surface">{{ t('settings.tabApiKeys') }}</div>
-                <div class="flex flex-col sm:flex-row sm:items-end gap-2">
-                  <MdTextField
-                    v-model="newKeyDesc"
-                    :label="t('settings.apiKeyLabel')"
-                    :placeholder="t('settings.apiKeyPlaceholder')"
-                    class="flex-1"
-                  />
-                  <MdButton :loading="creatingKey" class="shrink-0 h-11 self-end sm:self-auto" @click="handleCreateApiKey">
+              <div class="border-t border-outline-variant/40 pt-3 mt-1 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-title-small text-on-surface">{{ t('settings.tabApiKeys') }}</span>
+                  <MdButton variant="tonal" size="sm" @click="openCreateApiKey">
                     <LuPlus class="size-4" />
                     <span>{{ t('settings.createApiKey') }}</span>
                   </MdButton>
@@ -359,7 +360,7 @@ async function copyText(text: string): Promise<void> {
                   <div
                     v-for="key in apiKeys"
                     :key="key.id"
-                    class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container min-w-0"
+                    class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0"
                   >
                     <span
                       v-if="key.description.trim()"
@@ -398,15 +399,15 @@ async function copyText(text: string): Promise<void> {
                   Active
                 </span>
               </div>
-              <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container-highest">
-                <code class="text-body-small text-on-surface break-all">{{ origin }}/fever/</code>
-                <MdIconButton :title="t('settings.copy')" @click="copyText(`${origin}/fever/`)">
+              <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0">
+                <code :title="`${origin}/fever/`" class="text-body-small text-on-surface truncate flex-1 min-w-0">{{ origin }}/fever/</code>
+                <MdIconButton class="shrink-0" :title="t('settings.copy')" @click="copyText(`${origin}/fever/`)">
                   <LuCopy class="size-4" />
                 </MdIconButton>
               </div>
               <div
                 v-if="overview?.protocols.fever.api_key"
-                class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container min-w-0"
+                class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0"
               >
                 <code
                   :title="overview.protocols.fever.api_key"
@@ -431,9 +432,9 @@ async function copyText(text: string): Promise<void> {
                   Active
                 </span>
               </div>
-              <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-corner-md bg-surface-container-highest">
-                <code class="text-body-small text-on-surface break-all">{{ origin }}</code>
-                <MdIconButton :title="t('settings.copy')" @click="copyText(origin)">
+              <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0">
+                <code :title="origin" class="text-body-small text-on-surface truncate flex-1 min-w-0">{{ origin }}</code>
+                <MdIconButton class="shrink-0" :title="t('settings.copy')" @click="copyText(origin)">
                   <LuCopy class="size-4" />
                 </MdIconButton>
               </div>
@@ -515,6 +516,20 @@ async function copyText(text: string): Promise<void> {
         </div>
       </div>
     </div>
+
+    <!-- Create API Key Dialog -->
+    <MdDialog :open="createKeyOpen" :title="t('settings.createApiKey')" @close="createKeyOpen = false">
+      <MdTextField
+        v-model="newKeyDesc"
+        :label="t('settings.apiKeyLabel')"
+        :placeholder="t('settings.apiKeyPlaceholder')"
+        @keydown.enter.prevent="handleCreateApiKey"
+      />
+      <template #actions>
+        <MdButton variant="text" @click="createKeyOpen = false">{{ t('common.cancel') }}</MdButton>
+        <MdButton :loading="creatingKey" @click="handleCreateApiKey">{{ t('settings.createApiKey') }}</MdButton>
+      </template>
+    </MdDialog>
 
     <!-- Edit API Key Tag Dialog -->
     <MdDialog :open="editingKey !== null" :title="t('settings.editApiKey')" @close="editingKey = null">

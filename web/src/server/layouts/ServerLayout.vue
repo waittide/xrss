@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
+  LuArrowLeft,
   LuArrowUpDown,
   LuClock,
   LuFolder,
@@ -31,6 +32,13 @@ const rss = useRssStore()
 const theme = useThemeStore()
 
 const drawerOpen = ref(false)
+const isContentScrolled = ref(false)
+
+function onMainScrollCapture(ev: Event): void {
+  const el = ev.target as HTMLElement | null
+  if (!el || typeof el.scrollTop !== 'number') return
+  isContentScrolled.value = el.scrollTop > 4
+}
 
 function onGlobalKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && drawerOpen.value) {
@@ -52,6 +60,7 @@ watch(
   () => route.fullPath,
   () => {
     drawerOpen.value = false
+    isContentScrolled.value = false
   },
 )
 
@@ -75,10 +84,33 @@ const mobileBottomItems = computed(() => [
   manageNavItems.value[4]!,
 ])
 
+const SETTINGS_SECTION_LABEL_KEYS: Record<string, string> = {
+  appearance: 'settings.tabAppearance',
+  protocols: 'settings.tabProtocols',
+  users: 'settings.tabUsers',
+  overview: 'settings.tabOverview',
+}
+
+const activeSettingsSubpage = computed(() => {
+  if (route.name !== 'settings') return null
+  const raw = typeof route.query.section === 'string' ? route.query.section : ''
+  const key = SETTINGS_SECTION_LABEL_KEYS[raw]
+  if (!key) return null
+  if (raw === 'users' && !auth.isAdmin) return null
+  return { section: raw, label: t(key) }
+})
+
 const activeMobileTitle = computed(() => {
+  if (activeSettingsSubpage.value) return activeSettingsSubpage.value.label
   const all = [...readingNavItems.value, ...manageNavItems.value]
   return all.find((x) => x.name === route.name)?.label || 'XRSS'
 })
+
+function backFromSettingsSubpage(): void {
+  const nextQuery = { ...route.query }
+  delete nextQuery.section
+  void router.replace({ query: nextQuery })
+}
 
 function toggleQuickTheme(): void {
   theme.setMode(theme.isDark ? 'light' : 'dark')
@@ -167,20 +199,23 @@ async function handleLogout(): Promise<void> {
       </div>
     </aside>
 
-    <!-- Compact Mobile Top App Bar -->
+    <!-- Compact Mobile Top App Bar (MD3 unified surface, elevates on scroll) -->
     <header
-      class="flex sm:hidden items-center justify-between px-2.5 pt-[env(safe-area-inset-top)] min-h-14 bg-surface-container border-b border-outline-variant/40 shrink-0 select-none"
+      class="flex sm:hidden items-center justify-between px-2.5 pt-[env(safe-area-inset-top)] min-h-14 shrink-0 select-none transition-colors duration-150"
+      :class="isContentScrolled ? 'bg-surface-container' : 'bg-surface'"
     >
-      <div class="flex items-center gap-1.5 min-w-0">
-        <MdIconButton :title="t('nav.menu')" @click="drawerOpen = true">
+      <div class="flex items-center gap-1 min-w-0">
+        <MdIconButton
+          v-if="activeSettingsSubpage"
+          :title="t('common.back')"
+          @click="backFromSettingsSubpage"
+        >
+          <LuArrowLeft class="size-5" />
+        </MdIconButton>
+        <MdIconButton v-else :title="t('nav.menu')" @click="drawerOpen = true">
           <LuMenu class="size-5" />
         </MdIconButton>
-        <img
-          :src="theme.appIconSrc"
-          alt="XRSS"
-          class="size-7 rounded-corner-sm shrink-0"
-        />
-        <span class="text-title-medium font-semibold truncate ml-1">
+        <span class="text-title-large font-medium truncate ml-1">
           {{ activeMobileTitle }}
         </span>
       </div>
@@ -193,7 +228,10 @@ async function handleLogout(): Promise<void> {
     </header>
 
     <!-- Main View Content -->
-    <main class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+    <main
+      class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden"
+      @scroll.capture="onMainScrollCapture"
+    >
       <RouterView />
     </main>
 

@@ -234,8 +234,8 @@ async function handleDeleteFeed(feed: FeedDto): Promise<void> {
   <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
     <div class="w-full max-w-5xl mx-auto flex flex-col gap-5">
       <!-- Header -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-headline-medium font-medium text-on-surface">{{ t('feeds.title') }}</h1>
+      <div class="flex flex-wrap items-center justify-end sm:justify-between gap-3">
+        <h1 class="hidden sm:block text-headline-medium font-medium text-on-surface">{{ t('feeds.title') }}</h1>
         <div class="flex items-center gap-2">
           <MdButton variant="tonal" :loading="rss.refreshing" @click="handleRefreshAll">
             <LuRefreshCw class="size-4" />
