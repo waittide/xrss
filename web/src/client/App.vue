@@ -20,6 +20,7 @@ import {
 import AccountModal from './components/AccountModal.vue'
 import AccountsDialog from './components/AccountsDialog.vue'
 import ArticleFlowPane from './components/ArticleFlowPane.vue'
+import DesktopFilterRail from './components/DesktopFilterRail.vue'
 import FeedOptionSheet from './components/FeedOptionSheet.vue'
 import FeedsPane from './components/FeedsPane.vue'
 import GroupOptionSheet from './components/GroupOptionSheet.vue'
@@ -37,7 +38,8 @@ const theme = useThemeStore()
 const client = useClientStore()
 const snackbar = useSnackbarStore()
 
-const mobilePane = ref<'feeds' | 'flow' | 'reading'>('feeds')
+const listPane = ref<'feeds' | 'flow'>('feeds')
+const mobileShowReading = ref(false)
 const accountsDialogOpen = ref(false)
 const accountModalOpen = ref(false)
 const subscribeModalOpen = ref(false)
@@ -55,6 +57,9 @@ const compactMedia =
 const isCompactViewport = ref(compactMedia ? compactMedia.matches : false)
 const onCompactMediaChange = (ev: MediaQueryListEvent) => {
   isCompactViewport.value = ev.matches
+  if (!ev.matches) {
+    mobileShowReading.value = false
+  }
 }
 compactMedia?.addEventListener('change', onCompactMediaChange)
 
@@ -66,8 +71,8 @@ const navigationDepth = computed(() => {
       depth += 1
     }
   } else if (isCompactViewport.value) {
-    if (mobilePane.value === 'reading') depth += 2
-    else if (mobilePane.value === 'flow') depth += 1
+    if (mobileShowReading.value) depth += 2
+    else if (listPane.value === 'flow') depth += 1
   }
   if (lightboxSrc.value) depth += 1
   if (editingFeed.value) depth += 1
@@ -117,13 +122,13 @@ function handleSystemBackStep(): void {
     }
     return
   }
-  if (mobilePane.value === 'reading') {
+  if (mobileShowReading.value) {
     stopTts()
-    mobilePane.value = 'flow'
+    mobileShowReading.value = false
     return
   }
-  if (mobilePane.value === 'flow') {
-    mobilePane.value = 'feeds'
+  if (listPane.value === 'flow') {
+    listPane.value = 'feeds'
   }
 }
 
@@ -150,7 +155,9 @@ watch(
         ? 'nav.unread'
         : client.filter === 'starred'
           ? 'nav.starred'
-          : 'nav.all'
+          : client.filter === 'read'
+            ? 'nav.history'
+            : 'nav.all'
     document.title = `${appName} - ${t(key)}`
   },
   { immediate: true },
@@ -254,6 +261,7 @@ const activeScopeTitle = computed(() => {
   }
   if (client.filter === 'starred') return '星标'
   if (client.filter === 'unread') return '未读'
+  if (client.filter === 'read') return '已读'
   return '全部文章'
 })
 
@@ -284,7 +292,8 @@ async function selectScope(opts: {
   settingsOpen.value = false
   client.selectedCategoryId = opts.categoryId ?? null
   client.selectedFeedId = opts.feedId ?? null
-  mobilePane.value = 'flow'
+  listPane.value = 'flow'
+  mobileShowReading.value = false
   await client.loadEntries(0, false)
 }
 
@@ -293,9 +302,22 @@ async function setFilter(next: FlowFilter): Promise<void> {
   await client.loadEntries(0, false)
 }
 
+async function selectDesktopFilter(next: FlowFilter): Promise<void> {
+  const wasSettings = settingsOpen.value
+  settingsOpen.value = false
+  if (!wasSettings && client.filter === next && listPane.value === 'flow') {
+    listPane.value = 'feeds'
+    return
+  }
+  client.filter = next
+  await client.loadEntries(0, false)
+}
+
 async function handleOpenEntry(entry: ClientEntryDto): Promise<void> {
   stopTts()
-  mobilePane.value = 'reading'
+  if (isCompactViewport.value) {
+    mobileShowReading.value = true
+  }
   try {
     await client.openEntry(entry)
   } catch (err) {
@@ -407,18 +429,12 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
 <template>
   <div class="h-dvh w-full flex flex-col sm:flex-row overflow-hidden bg-surface text-on-surface select-none">
-    <!-- COLUMN 1: MD3 Feeds Pane (ReadYou mobile TopAppBar + DisplayText + Pull-to-Refresh + Long-Press Edit) -->
-    <FeedsPane
+    <!-- SEGMENT 1 (Desktop): MD3 Filter Rail (Top: Settings & Subscribe; Nav: Starred / Unread / Read) -->
+    <DesktopFilterRail
       :settings-open="settingsOpen"
-      :refreshing="client.refreshing"
-      :class="!settingsOpen && mobilePane === 'feeds' ? 'flex' : 'hidden sm:flex'"
-      @select-scope="selectScope"
-      @open-feed-options="(f) => (editingFeed = f)"
-      @open-group-options="(c) => (editingCategory = c)"
+      @select-filter="selectDesktopFilter"
       @open-subscribe="subscribeModalOpen = true"
-      @open-accounts="accountsDialogOpen = true"
       @toggle-settings="settingsOpen = !settingsOpen"
-      @refresh="handleRefresh"
     />
 
     <!-- INLINE MD3 SETTINGS VIEW (Account switching lives exclusively here) -->
@@ -429,20 +445,33 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       @add-account="accountModalOpen = true"
     />
 
-    <!-- COLUMN 2: MD3 Article Flow Pane (Pull-to-Refresh + Sticky Dates + Filter Bar) -->
+    <!-- SEGMENT 2 (Feeds Tree <-> Article Flow in the same middle pane) -->
+    <FeedsPane
+      :settings-open="settingsOpen"
+      :refreshing="client.refreshing"
+      :class="!settingsOpen && !mobileShowReading && listPane === 'feeds' ? 'flex' : 'hidden'"
+      @select-scope="selectScope"
+      @open-feed-options="(f) => (editingFeed = f)"
+      @open-group-options="(c) => (editingCategory = c)"
+      @open-subscribe="subscribeModalOpen = true"
+      @open-accounts="accountsDialogOpen = true"
+      @toggle-settings="settingsOpen = !settingsOpen"
+      @refresh="handleRefresh"
+    />
+
     <ArticleFlowPane
       v-if="!settingsOpen"
       :scope-title="activeScopeTitle"
       :refreshing="client.refreshing"
-      :class="mobilePane === 'flow' ? 'flex' : 'hidden sm:flex'"
-      @back="mobilePane = 'feeds'"
+      :class="listPane === 'flow' ? (mobileShowReading ? 'hidden sm:flex' : 'flex') : 'hidden'"
+      @back="listPane = 'feeds'"
       @open-entry="handleOpenEntry"
       @set-filter="setFilter"
       @mark-scope-read="handleMarkScopeRead"
       @refresh="handleRefresh"
     />
 
-    <!-- COLUMN 3: MD3 Reading Pane (Progress Bar + Editorial Body + Reading Toolbar) -->
+    <!-- SEGMENT 3: MD3 Reading Pane (Progress Bar + Editorial Body + Reading Toolbar) -->
     <ReadingPane
       v-if="!settingsOpen"
       :entry="client.selectedEntry"
@@ -450,8 +479,8 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       :next-entry="nextEntry"
       :speaking="speaking"
       :fetching-full="fetchingFull"
-      :class="mobilePane === 'reading' ? 'flex' : 'hidden sm:flex'"
-      @back="mobilePane = 'flow'"
+      :class="mobileShowReading ? 'flex' : 'hidden sm:flex'"
+      @back="mobileShowReading = false"
       @open-typography="typographyOpen = true"
       @open-entry="handleOpenEntry"
       @toggle-read="handleToggleRead"
@@ -463,7 +492,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
     <!-- Mobile ReadYou FilterBar (Starred / Unread / All on Feeds home) -->
     <ReadYouFilterBar
-      v-if="!settingsOpen && mobilePane === 'feeds'"
+      v-if="!settingsOpen && listPane === 'feeds' && !mobileShowReading"
       class="sm:hidden"
       :model-value="client.filter"
       @update:model-value="setFilter"

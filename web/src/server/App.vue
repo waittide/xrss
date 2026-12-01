@@ -27,7 +27,9 @@ watch(
           ? 'nav.unread'
           : client.filter === 'starred'
             ? 'nav.starred'
-            : 'nav.all'
+            : client.filter === 'read'
+              ? 'nav.history'
+              : 'nav.all'
     } else if (route.name === 'settings') {
       key = 'nav.settings'
     } else if (route.name === 'login') {

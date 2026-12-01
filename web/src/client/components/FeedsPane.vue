@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import {
+  LuCheckCheck,
   LuChevronDown,
   LuChevronRight,
   LuChevronUp,
@@ -10,6 +11,7 @@ import {
   LuLayers,
   LuMoreVertical,
   LuPlus,
+  LuRefreshCw,
   LuRss,
   LuSettings,
   LuStar,
@@ -57,6 +59,13 @@ const bannerMeta = computed(() => {
       icon: LuStar,
     }
   }
+  if (client.filter === 'read') {
+    return {
+      title: '已读',
+      desc: '已阅读的文章',
+      icon: LuCheckCheck,
+    }
+  }
   if (client.filter === 'unread') {
     return {
       title: '未读',
@@ -75,6 +84,17 @@ const bannerMeta = computed(() => {
         : `${client.sidebar.feeds.length} 个订阅源`,
     icon: LuLayers,
   }
+})
+
+const desktopAllDesc = computed(() => {
+  if (client.filter === 'unread') {
+    return client.sidebar.total_unread > 0
+      ? `${client.sidebar.total_unread} 篇未读`
+      : '全部已读'
+  }
+  if (client.filter === 'starred') return '全部星标文章'
+  if (client.filter === 'read') return '全部已读文章'
+  return `${client.sidebar.feeds.length} 个订阅源`
 })
 
 function scrollToTop(): void {
@@ -119,7 +139,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
 <template>
   <aside
-    class="relative flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-76 lg:w-80 shrink-0 bg-surface sm:bg-surface-container border-r border-outline-variant/25 overflow-hidden select-none"
+    class="relative flex-1 min-h-0 sm:flex-none flex-col w-full sm:w-88 lg:w-96 shrink-0 bg-surface sm:bg-surface-container-lowest border-r border-outline-variant/25 overflow-hidden select-none"
   >
     <!-- Mobile ReadYou-style TopAppBar (Left: Settings, Right: Add Subscription, Tap bar: Scroll to Top) -->
     <header
@@ -145,25 +165,29 @@ function onSelectFeed(feed: ClientFeedDto): void {
       </MdIconButton>
     </header>
 
-    <!-- Desktop compact toolbar (Unchanged) -->
+    <!-- Desktop compact toolbar (Account/Filter heading + Refresh) -->
     <header
-      class="hidden sm:flex items-center justify-between gap-2 px-5 pt-4 pb-2 shrink-0"
+      class="hidden sm:flex items-center justify-between gap-2 min-h-15 px-4 pt-2 pb-1 shrink-0"
     >
-      <span class="text-title-medium font-semibold text-on-surface tracking-tight">订阅</span>
+      <button
+        type="button"
+        class="text-left min-w-0 cursor-pointer hover:opacity-80 transition-opacity"
+        @click="emit('openAccounts')"
+      >
+        <div class="text-title-medium font-semibold text-on-surface truncate leading-tight">
+          {{ bannerMeta.title }}
+        </div>
+        <div class="text-label-small text-on-surface-variant truncate">
+          {{ client.activeAccount?.name || 'XRSS' }}
+        </div>
+      </button>
       <div class="flex items-center gap-0.5 shrink-0">
         <MdIconButton
-          v-if="client.activeAccount?.kind !== 'fever'"
-          title="添加订阅"
-          @click="emit('openSubscribe')"
+          title="刷新订阅"
+          :disabled="refreshing"
+          @click="emit('refresh')"
         >
-          <LuPlus class="size-5" />
-        </MdIconButton>
-        <MdIconButton
-          title="设置"
-          :active="settingsOpen"
-          @click="emit('toggleSettings')"
-        >
-          <LuSettings class="size-5" />
+          <LuRefreshCw class="size-4.5" :class="refreshing ? 'animate-spin' : ''" />
         </MdIconButton>
       </div>
     </header>
@@ -226,11 +250,17 @@ function onSelectFeed(feed: ClientFeedDto): void {
               <component :is="bannerMeta.icon" class="size-5" />
             </span>
             <div class="min-w-0">
-              <div class="text-title-large sm:text-title-medium font-normal sm:font-medium leading-tight">
+              <div class="sm:hidden text-title-large font-normal leading-tight">
                 {{ bannerMeta.title }}
               </div>
-              <div class="text-body-medium sm:text-body-small opacity-80 mt-0.5 truncate">
+              <div class="sm:hidden text-body-medium opacity-80 mt-0.5 truncate">
                 {{ bannerMeta.desc }}
+              </div>
+              <div class="hidden sm:block text-title-medium font-medium leading-tight">
+                全部
+              </div>
+              <div class="hidden sm:block text-body-small opacity-80 mt-0.5 truncate">
+                {{ desktopAllDesc }}
               </div>
             </div>
           </div>

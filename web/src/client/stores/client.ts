@@ -19,7 +19,7 @@ import {
   type PublicAccountDto,
 } from '../api'
 
-export type FlowFilter = 'starred' | 'unread' | 'all'
+export type FlowFilter = 'starred' | 'unread' | 'read' | 'all'
 export type ReaderFontFamily = string
 export type ReaderWidth = 'narrow' | 'normal' | 'wide'
 
@@ -307,7 +307,12 @@ export const useClientStore = defineStore('xrss-client', () => {
     loadingEntries.value = true
     try {
       const page = await clientApi.listEntries(activeAccountId.value, {
-        status: filter.value === 'unread' ? 'unread' : undefined,
+        status:
+          filter.value === 'unread'
+            ? 'unread'
+            : filter.value === 'read'
+              ? 'read'
+              : undefined,
         starred: filter.value === 'starred' ? true : undefined,
         feed_id: selectedFeedId.value ?? undefined,
         category_id: selectedCategoryId.value ?? undefined,

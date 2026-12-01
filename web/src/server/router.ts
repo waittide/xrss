@@ -29,7 +29,7 @@ export const router = createRouter({
     // Legacy path redirects for existing bookmarks
     { path: '/unread', redirect: '/' },
     { path: '/starred', redirect: { path: '/', query: { filter: 'starred' } } },
-    { path: '/history', redirect: { path: '/', query: { filter: 'all' } } },
+    { path: '/history', redirect: { path: '/', query: { filter: 'read' } } },
     { path: '/feeds', redirect: '/' },
     { path: '/categories', redirect: '/' },
     { path: '/plugins', redirect: { path: '/settings', query: { section: 'plugins' } } },

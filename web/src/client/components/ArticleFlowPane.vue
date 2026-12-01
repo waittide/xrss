@@ -106,10 +106,10 @@ function formatTime(iso: string): string {
       class="flex items-center justify-between gap-2 min-h-15 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 bg-surface shrink-0"
     >
       <div class="flex items-center gap-1.5 min-w-0">
-        <MdIconButton class="sm:hidden shrink-0" title="返回订阅" @click="emit('back')">
+        <MdIconButton class="shrink-0" title="返回订阅" @click="emit('back')">
           <LuArrowLeft class="size-5" />
         </MdIconButton>
-        <div class="min-w-0 pl-1 sm:pl-2">
+        <div class="min-w-0 pl-1">
           <h2 class="text-title-medium font-semibold text-on-surface truncate leading-tight">
             {{ scopeTitle }}
           </h2>
@@ -123,7 +123,11 @@ function formatTime(iso: string): string {
         <MdIconButton :active="searchOpen" title="搜索" @click="toggleSearch">
           <LuSearch class="size-4.5" />
         </MdIconButton>
-        <MdIconButton title="全部标为已读" @click="emit('markScopeRead')">
+        <MdIconButton
+          v-if="client.filter !== 'read'"
+          title="全部标为已读"
+          @click="emit('markScopeRead')"
+        >
           <LuCheckCheck class="size-4.5" />
         </MdIconButton>
       </div>
@@ -173,7 +177,7 @@ function formatTime(iso: string): string {
         <MdEmptyState
           v-else-if="!client.entries.length"
           title="暂无文章"
-          description="下拉刷新获取最新内容，或切换底部筛选条件。"
+          description="下拉刷新获取最新内容，或切换筛选条件。"
           class="py-16"
         >
           <template #icon><LuInbox class="size-6" /></template>
@@ -262,8 +266,9 @@ function formatTime(iso: string): string {
       </div>
     </div>
 
-    <!-- Bottom MD3 Filter Bar -->
+    <!-- Bottom MD3 Filter Bar (Mobile only; Desktop uses left DesktopFilterRail) -->
     <ReadYouFilterBar
+      class="sm:hidden"
       :model-value="client.filter"
       @update:model-value="(f) => emit('setFilter', f)"
     />
