@@ -420,6 +420,35 @@ a,
   touch-action: manipulation;
 }
 
+/* ReadYou-style scrollbars: invisible on idle/hover/focus, visible only while actively scrolling */
+*::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+  background: transparent;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: transparent;
+  transition: background-color 200ms ease;
+}
+*[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background-color: var(--md-scrollbar-thumb);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  *[data-scrolling="true"] {
+    scrollbar-color: var(--md-scrollbar-thumb) transparent;
+  }
+}
+
 
 /* AMOLED Pure Black dark mode override (ReadYou-inspired) */
 :root[data-theme="dark"][data-amoled="true"] {

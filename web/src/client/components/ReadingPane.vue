@@ -33,12 +33,12 @@ const emit = defineEmits<{
 
 const client = useClientStore()
 const scrollRef = ref<HTMLElement | null>(null)
-const readProgress = ref(0)
+const isScrolled = ref(false)
 
 watch(
   () => props.entry?.id,
   () => {
-    readProgress.value = 0
+    isScrolled.value = false
     if (scrollRef.value) {
       scrollRef.value.scrollTop = 0
     }
@@ -48,12 +48,7 @@ watch(
 function onScroll(): void {
   const el = scrollRef.value
   if (!el) return
-  const max = el.scrollHeight - el.clientHeight
-  if (max <= 0) {
-    readProgress.value = 0
-    return
-  }
-  readProgress.value = Math.min(100, Math.max(0, (el.scrollTop / max) * 100))
+  isScrolled.value = el.scrollTop > 4
 }
 
 const renderedContent = computed(() => {
@@ -95,8 +90,11 @@ function onArticleBodyClick(e: MouseEvent): void {
 <template>
   <main class="flex-1 min-w-0 min-h-0 flex-col bg-surface overflow-hidden select-text">
     <template v-if="entry">
-      <!-- Calm MD3 Top App Bar + Hairline Reading Progress -->
-      <header class="relative bg-surface shrink-0 select-none">
+      <!-- Calm MD3 Top App Bar (ReadYou-style: blends with surface, elevates on scroll) -->
+      <header
+        class="relative shrink-0 select-none transition-colors duration-150"
+        :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
+      >
         <div
           class="flex items-center justify-between gap-2 min-h-14 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5"
         >
@@ -124,14 +122,6 @@ function onArticleBodyClick(e: MouseEvent): void {
               <LuExternalLink class="size-4.5" />
             </a>
           </div>
-        </div>
-
-        <!-- Subtle MD3 Linear Reading Progress Indicator -->
-        <div class="h-[2px] w-full bg-outline-variant/20 overflow-hidden">
-          <div
-            class="h-full bg-primary transition-[width] duration-100 ease-out"
-            :style="{ width: `${readProgress}%` }"
-          />
         </div>
       </header>
 
