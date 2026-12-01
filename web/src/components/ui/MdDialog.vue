@@ -20,19 +20,21 @@ const titleId = useId()
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && props.open) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
     emit('close')
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => window.addEventListener('keydown', onKeydown, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-scrim/50 backdrop-blur-[2px]"
+      class="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-scrim/50 backdrop-blur-[2px]"
       @click.self="emit('close')"
     >
       <div
