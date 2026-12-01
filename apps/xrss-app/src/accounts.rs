@@ -11,6 +11,49 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 pub const LOCAL_ACCOUNT_ID: &str = "local";
+pub const MAX_ACCOUNT_NAME_CHARS: usize = 60;
+
+#[derive(Debug)]
+pub enum AccountStoreError {
+    Validation(String),
+    DuplicateName(String),
+    NotFound(String),
+    Internal(anyhow::Error),
+}
+
+impl std::fmt::Display for AccountStoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Validation(msg) | Self::DuplicateName(msg) | Self::NotFound(msg) => {
+                f.write_str(msg)
+            }
+            Self::Internal(err) => std::fmt::Display::fmt(err, f),
+        }
+    }
+}
+
+impl std::error::Error for AccountStoreError {}
+
+fn normalize_account_name(raw: &str) -> Result<String, AccountStoreError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(AccountStoreError::Validation(
+            "账户名称不能为空".to_string(),
+        ));
+    }
+    if trimmed.chars().count() > MAX_ACCOUNT_NAME_CHARS {
+        return Err(AccountStoreError::Validation(format!(
+            "账户名称不能超过 {MAX_ACCOUNT_NAME_CHARS} 个字符"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn has_duplicate_name(list: &[AccountRecord], candidate: &str, exclude_id: Option<&str>) -> bool {
+    let needle = candidate.trim().to_lowercase();
+    list.iter()
+        .any(|a| exclude_id.is_none_or(|id| a.id != id) && a.name.trim().to_lowercase() == needle)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,21 +178,22 @@ impl AccountStore {
         base_url: String,
         allow_insecure_tls: bool,
         credentials: AccountCredentials,
-    ) -> anyhow::Result<PublicAccount> {
+    ) -> Result<PublicAccount, AccountStoreError> {
         if kind == AccountKind::Local {
-            anyhow::bail!("built-in local account already exists");
+            return Err(AccountStoreError::Validation(
+                "内置本地账户已存在".to_string(),
+            ));
         }
-        let clean_name = name.trim();
-        if clean_name.is_empty() {
-            anyhow::bail!("account name cannot be empty");
-        }
+        let clean_name = normalize_account_name(&name)?;
         let clean_url = base_url.trim().trim_end_matches('/').to_string();
         if clean_url.is_empty() {
-            anyhow::bail!("server URL cannot be empty");
+            return Err(AccountStoreError::Validation(
+                "服务器地址不能为空".to_string(),
+            ));
         }
         let record = AccountRecord {
             id: Uuid::new_v4().to_string(),
-            name: clean_name.to_string(),
+            name: clean_name,
             kind,
             base_url: clean_url,
             allow_insecure_tls,
@@ -158,9 +202,34 @@ impl AccountStore {
         let public = PublicAccount::from(&record);
         {
             let mut guard = self.accounts.write().await;
+            if has_duplicate_name(&guard, &record.name, None) {
+                return Err(AccountStoreError::DuplicateName(format!(
+                    "账户名称「{}」已存在",
+                    record.name
+                )));
+            }
             guard.push(record);
-            self.write_disk_accounts(&guard)?;
+            self.write_disk_accounts(&guard)
+                .map_err(AccountStoreError::Internal)?;
         }
+        Ok(public)
+    }
+
+    pub async fn rename(&self, id: &str, name: String) -> Result<PublicAccount, AccountStoreError> {
+        let clean_name = normalize_account_name(&name)?;
+        let mut guard = self.accounts.write().await;
+        let Some(idx) = guard.iter().position(|a| a.id == id) else {
+            return Err(AccountStoreError::NotFound("账户不存在".to_string()));
+        };
+        if has_duplicate_name(&guard, &clean_name, Some(id)) {
+            return Err(AccountStoreError::DuplicateName(format!(
+                "账户名称「{clean_name}」已存在"
+            )));
+        }
+        guard[idx].name = clean_name;
+        let public = PublicAccount::from(&guard[idx]);
+        self.write_disk_accounts(&guard)
+            .map_err(AccountStoreError::Internal)?;
         Ok(public)
     }
 

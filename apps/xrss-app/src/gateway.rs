@@ -27,7 +27,8 @@ use xrss_core::infra::security::constant_time_eq;
 use xrss_core::{AuthService, FontService, RssService, RssStore, connect_and_init};
 
 use crate::accounts::{
-    AccountCredentials, AccountKind, AccountRecord, AccountStore, LOCAL_ACCOUNT_ID,
+    AccountCredentials, AccountKind, AccountRecord, AccountStore, AccountStoreError,
+    LOCAL_ACCOUNT_ID,
 };
 use crate::app_icon::{AppIconStore, AppIconVariant, IconApplier};
 use crate::sync_client::{
@@ -177,7 +178,10 @@ pub fn build_router(state: ClientGatewayState) -> Router {
             get(list_accounts_handler).post(add_account_handler),
         )
         .route("/accounts/test", post(test_account_handler))
-        .route("/accounts/{account_id}", delete(delete_account_handler))
+        .route(
+            "/accounts/{account_id}",
+            put(update_account_handler).delete(delete_account_handler),
+        )
         .route("/accounts/{account_id}/sidebar", get(sidebar_handler))
         .route("/accounts/{account_id}/entries", get(list_entries_handler))
         .route(
@@ -775,6 +779,16 @@ async fn test_account_handler(
     }
 }
 
+fn account_store_err_resp(err: AccountStoreError) -> Response {
+    let status = match &err {
+        AccountStoreError::Validation(_) => StatusCode::BAD_REQUEST,
+        AccountStoreError::DuplicateName(_) => StatusCode::CONFLICT,
+        AccountStoreError::NotFound(_) => StatusCode::NOT_FOUND,
+        AccountStoreError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    err_resp(status, err)
+}
+
 async fn add_account_handler(
     State(state): State<ClientGatewayState>,
     Json(body): Json<AccountPayload>,
@@ -796,7 +810,23 @@ async fn add_account_handler(
         .await
     {
         Ok(pub_acc) => (StatusCode::CREATED, Json(json!(pub_acc))).into_response(),
-        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+        Err(e) => account_store_err_resp(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct UpdateAccountPayload {
+    name: String,
+}
+
+async fn update_account_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath(account_id): AxumPath<String>,
+    Json(body): Json<UpdateAccountPayload>,
+) -> Response {
+    match state.accounts.rename(&account_id, body.name).await {
+        Ok(pub_acc) => Json(json!(pub_acc)).into_response(),
+        Err(e) => account_store_err_resp(e),
     }
 }
 

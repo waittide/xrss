@@ -458,5 +458,43 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
     assert_eq!(gr_entries["total"], 1);
     assert_eq!(gr_entries["entries"][0]["starred"], true);
 
+    // 6. Custom account rename & duplicate-name uniqueness enforcement
+    let rename_local_res = http
+        .put(format!("{base}/_app/api/accounts/local"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({ "name": "本地精选" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rename_local_res.status(), StatusCode::OK);
+    let renamed_local: Value = rename_local_res.json().await.unwrap();
+    assert_eq!(renamed_local["name"], "本地精选");
+
+    // Duplicate name on add -> 409 Conflict (case-insensitive)
+    let dup_add = http
+        .post(format!("{base}/_app/api/accounts"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({
+            "name": "my xrss (greader)",
+            "kind": "google_reader",
+            "base_url": remote_url,
+            "username": "alice",
+            "password": "secret123"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dup_add.status(), StatusCode::CONFLICT);
+
+    // Duplicate name on rename -> 409 Conflict
+    let dup_rename = http
+        .put(format!("{base}/_app/api/accounts/{gr_id}"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({ "name": "本地精选" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dup_rename.status(), StatusCode::CONFLICT);
+
     gw.shutdown();
 }
