@@ -1005,7 +1005,7 @@ impl RemoteSyncClient {
                 title: e["title"].as_str().unwrap_or_default().to_string(),
                 url: e["url"].as_str().unwrap_or_default().to_string(),
                 author: e["author"].as_str().unwrap_or_default().to_string(),
-                content: e["content"].as_str().unwrap_or_default().to_string(),
+                content: sanitize_html(e["content"].as_str().unwrap_or_default()),
                 published_at: e["published_at"].as_str().unwrap_or_default().to_string(),
                 status: e["status"].as_str().unwrap_or("unread").to_string(),
                 starred: e["starred"].as_bool().unwrap_or(false),
@@ -1230,6 +1230,7 @@ impl RemoteSyncClient {
                     .map(|t| t.to_string())
                     .unwrap_or_default();
 
+                let clean_html = sanitize_html(&html);
                 Some(ClientEntry {
                     id,
                     feed_id: fid,
@@ -1243,8 +1244,8 @@ impl RemoteSyncClient {
                     title,
                     url: item["url"].as_str().unwrap_or_default().to_string(),
                     author: item["author"].as_str().unwrap_or_default().to_string(),
-                    reading_time: estimate_reading_time(&html, 265, 500),
-                    content: html,
+                    reading_time: estimate_reading_time(&clean_html, 265, 500),
+                    content: clean_html,
                     published_at,
                     status: status.to_string(),
                     starred: is_saved,
@@ -1452,6 +1453,7 @@ impl RemoteSyncClient {
                     .map(|t| t.to_string())
                     .unwrap_or_default();
 
+                let clean_content = sanitize_html(&content);
                 Some(ClientEntry {
                     id,
                     feed_id: item["origin"]["streamId"]
@@ -1468,8 +1470,8 @@ impl RemoteSyncClient {
                     title,
                     url,
                     author: item["author"].as_str().unwrap_or_default().to_string(),
-                    reading_time: estimate_reading_time(&content, 265, 500),
-                    content,
+                    reading_time: estimate_reading_time(&clean_content, 265, 500),
+                    content: clean_content,
                     published_at,
                     status: status.to_string(),
                     starred: is_starred,

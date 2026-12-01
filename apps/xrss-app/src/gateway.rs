@@ -6,7 +6,10 @@ use std::sync::{Arc, OnceLock};
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, Request, State};
 use axum::handler::Handler;
-use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
+    REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+};
 use axum::http::{HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -20,7 +23,6 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tower_http::cors::CorsLayer;
 use xrss_core::domain::rss::{CreateFeedInput, EntryQuery, EntryStatus, UpdateFeedInput};
 use xrss_core::infra::fonts::FsFontStore;
 use xrss_core::infra::security::constant_time_eq;
@@ -38,6 +40,8 @@ use crate::sync_client::{
 };
 
 pub const APP_LAUNCH_TOKEN_HEADER: &str = "x-xrss-launch-token";
+
+const CLIENT_SPA_HTML_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob: data: https: http:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
 #[derive(RustEmbed)]
 #[folder = "../../web/dist-client"]
@@ -248,7 +252,6 @@ pub fn build_router(state: ClientGatewayState) -> Router {
         )
         .fallback(serve_client_spa)
         .with_state(state)
-        .layer(CorsLayer::permissive())
 }
 
 pub async fn start_gateway(
@@ -1598,6 +1601,16 @@ async fn local_icon_handler(
     if let Ok(ct) = HeaderValue::from_str(&icon.mime_type) {
         res.headers_mut().insert(CONTENT_TYPE, ct);
     }
+    res.headers_mut()
+        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    res.headers_mut().insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+    );
+    if icon.mime_type.to_ascii_lowercase().contains("svg") {
+        res.headers_mut()
+            .insert(CONTENT_DISPOSITION, HeaderValue::from_static("attachment"));
+    }
     res.headers_mut().insert(
         CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=604800"),
@@ -1625,16 +1638,25 @@ fn normalize_asset_path(uri_path: &str) -> Option<PathBuf> {
 fn asset_response(rel_path: &str, bytes: impl Into<Body>) -> Response {
     let mime = mime_guess::from_path(rel_path).first_or_octet_stream();
     let mut res = Response::new(bytes.into());
+    let headers = res.headers_mut();
     if let Ok(ct) = HeaderValue::from_str(mime.as_ref()) {
-        res.headers_mut().insert(CONTENT_TYPE, ct);
+        headers.insert(CONTENT_TYPE, ct);
     }
     let cache = if rel_path.starts_with("assets/") && rel_path.contains('-') {
         "public, max-age=31536000, immutable"
     } else {
         "no-cache"
     };
-    res.headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static(cache));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("same-origin"));
+    headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
+    if mime.type_() == "text" && mime.subtype() == "html" {
+        headers.insert(
+            CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CLIENT_SPA_HTML_CSP),
+        );
+    }
     res
 }
 

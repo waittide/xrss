@@ -1,28 +1,87 @@
-use regex::Regex;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-static SCRIPT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<noscript\b[^>]*>.*?</noscript>|<object\b[^>]*>.*?</object>|<embed\b[^>]*>|<applet\b[^>]*>.*?</applet>")
-        .expect("valid regex")
+use ammonia::Builder;
+use regex::Regex;
+
+static HTML_SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
+    let mut builder = Builder::default();
+    let extra_tags = [
+        "audio",
+        "figure",
+        "figcaption",
+        "picture",
+        "source",
+        "video",
+        "mark",
+        "time",
+    ];
+    builder.add_tags(extra_tags);
+
+    let mut tag_attrs: HashMap<&'static str, HashSet<&'static str>> = HashMap::new();
+    tag_attrs.insert(
+        "img",
+        HashSet::from([
+            "src", "srcset", "sizes", "alt", "title", "width", "height", "loading", "decoding",
+        ]),
+    );
+    tag_attrs.insert(
+        "video",
+        HashSet::from([
+            "src",
+            "poster",
+            "controls",
+            "width",
+            "height",
+            "preload",
+            "playsinline",
+            "muted",
+            "loop",
+        ]),
+    );
+    tag_attrs.insert(
+        "audio",
+        HashSet::from(["src", "controls", "preload", "muted", "loop"]),
+    );
+    tag_attrs.insert(
+        "source",
+        HashSet::from(["src", "srcset", "sizes", "type", "media"]),
+    );
+    tag_attrs.insert("a", HashSet::from(["href", "title", "hreflang"]));
+    tag_attrs.insert("td", HashSet::from(["colspan", "rowspan", "align"]));
+    tag_attrs.insert(
+        "th",
+        HashSet::from(["colspan", "rowspan", "align", "scope"]),
+    );
+    tag_attrs.insert("code", HashSet::from(["class"]));
+    tag_attrs.insert("pre", HashSet::from(["class"]));
+    tag_attrs.insert("time", HashSet::from(["datetime"]));
+    builder.add_tag_attributes("img", tag_attrs["img"].iter().copied());
+    builder.add_tag_attributes("video", tag_attrs["video"].iter().copied());
+    builder.add_tag_attributes("audio", tag_attrs["audio"].iter().copied());
+    builder.add_tag_attributes("source", tag_attrs["source"].iter().copied());
+    builder.add_tag_attributes("a", tag_attrs["a"].iter().copied());
+    builder.add_tag_attributes("td", tag_attrs["td"].iter().copied());
+    builder.add_tag_attributes("th", tag_attrs["th"].iter().copied());
+    builder.add_tag_attributes("code", tag_attrs["code"].iter().copied());
+    builder.add_tag_attributes("pre", tag_attrs["pre"].iter().copied());
+    builder.add_tag_attributes("time", tag_attrs["time"].iter().copied());
+
+    builder.url_schemes(HashSet::from(["http", "https", "mailto"]));
+    builder.link_rel(Some("noopener noreferrer"));
+    builder
 });
-static EVENT_ATTR_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#).expect("valid regex")
-});
-static JS_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)(href|src)\s*=\s*(["'])\s*javascript:[^"']*["']"#).expect("valid regex")
-});
+
 static TAG_STRIP_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<[^>]+>").expect("valid regex"));
 
-/// Strips dangerous HTML elements and inline event handlers while keeping readable markup.
+/// Sanitizes untrusted RSS/webpage HTML via an HTML5 parser allowlist (`ammonia`),
+/// neutralizing scripts, SVG/iframe/object payloads, inline event handlers, and dangerous URLs.
 pub fn sanitize_html(raw: &str) -> String {
     if raw.is_empty() {
         return String::new();
     }
-    let no_scripts = SCRIPT_RE.replace_all(raw, "");
-    let no_events = EVENT_ATTR_RE.replace_all(&no_scripts, "");
-    let safe = JS_URL_RE.replace_all(&no_events, r#"$1=$2#$2"#);
-    safe.into_owned()
+    HTML_SANITIZER.clean(raw).to_string()
 }
 
 /// Estimates reading time in minutes (minimum 1 when content is non-empty),
@@ -69,12 +128,29 @@ mod tests {
 
     #[test]
     fn sanitize_strips_scripts_and_events() {
-        let dirty = r#"<p onclick="alert(1)">Hello</p><script>evil()</script><a href="javascript:alert(2)">Link</a>"#;
+        let dirty = concat!(
+            r#"<p onclick="alert(1)">Hello</p>"#,
+            r#"<script>evil()</script>"#,
+            r#"<img/onerror=alert(1) src="https://example.com/a.png">"#,
+            r#"<svg/onload=alert(1)><script>x</script></svg>"#,
+            r#"<iframe src="https://evil.example"></iframe>"#,
+            r#"<a href="javascript:alert(2)">Link1</a>"#,
+            r#"<a href="&#106;avascript:alert(3)">Link2</a>"#,
+            r#"<a href="data:text/html,<script>alert(4)</script>">Link3</a>"#,
+            r#"<a href="https://example.com/ok">Safe</a>"#,
+        );
         let clean = sanitize_html(dirty);
         assert!(!clean.contains("<script"));
+        assert!(!clean.contains("<svg"));
+        assert!(!clean.contains("<iframe"));
         assert!(!clean.contains("onclick"));
+        assert!(!clean.contains("onerror"));
+        assert!(!clean.contains("onload"));
         assert!(!clean.contains("javascript:"));
+        assert!(!clean.contains("data:text/html"));
         assert!(clean.contains("Hello"));
+        assert!(clean.contains("https://example.com/a.png"));
+        assert!(clean.contains("https://example.com/ok"));
     }
 
     #[test]

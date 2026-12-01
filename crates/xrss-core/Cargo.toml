@@ -10,6 +10,7 @@ db-postgres = ["toasty/postgresql"]
 db-mysql = ["toasty/mysql"]
 
 [dependencies]
+ammonia.workspace = true
 argon2.workspace = true
 base64.workspace = true
 encoding_rs.workspace = true
