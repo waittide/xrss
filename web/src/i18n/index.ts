@@ -145,7 +145,7 @@ const messages = {
       importSuccess: '成功导入 {count} 个新订阅源',
     },
     settings: {
-      title: '系统与偏好设置',
+      title: '设置',
       tabAppearance: '外观与主题',
       tabApiKeys: 'API 密钥',
       tabProtocols: '开放协议',
@@ -368,7 +368,7 @@ const messages = {
       importSuccess: 'Imported {count} new feed(s)',
     },
     settings: {
-      title: 'Settings & Administration',
+      title: 'Settings',
       tabAppearance: 'Appearance',
       tabApiKeys: 'API Keys',
       tabProtocols: 'Open Protocols',
