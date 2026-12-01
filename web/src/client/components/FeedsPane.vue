@@ -12,7 +12,7 @@ import {
   LuRss,
   LuSettings,
 } from 'vue-icons-plus/lu'
-import { MdEmptyState, MdIconButton } from '@/components/ui'
+import { MdEmptyState, MdFab, MdIconButton } from '@/components/ui'
 import type { ClientCategoryDto, ClientFeedDto } from '../api'
 import { useLongPress } from '../composables/useLongPress'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
@@ -136,7 +136,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
         <!-- Expressive MD3 Hero Banner: All Subscriptions -->
         <button
           type="button"
-          class="w-full flex items-center justify-between gap-3 px-5 py-4 rounded-[28px] transition-all duration-150 active:scale-[0.985] cursor-pointer text-left"
+          class="w-full flex items-center justify-between gap-3 px-5 py-4 rounded-corner-xl transition-all duration-150 active:scale-[0.985] cursor-pointer text-left"
           :class="
             !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
               ? 'bg-primary-container text-on-primary-container shadow-elevation-1'
@@ -146,7 +146,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
         >
           <div class="flex items-center gap-3.5 min-w-0">
             <span
-              class="size-10 rounded-[14px] flex items-center justify-center shrink-0"
+              class="size-10 rounded-corner-md flex items-center justify-center shrink-0"
               :class="
                 !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
                   ? 'bg-primary/15 text-on-primary-container'
@@ -189,7 +189,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
         <div
           v-for="cat in client.sidebar.categories"
           :key="cat.id"
-          class="rounded-[24px] bg-surface-container-low overflow-hidden transition-colors border border-outline-variant/20"
+          class="rounded-corner-xl bg-surface-container-low overflow-hidden transition-colors border border-outline-variant/20"
         >
           <!-- Group Header Row (long-press / right-click / hover menu -> GroupOptionSheet) -->
           <div
@@ -245,7 +245,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
               :key="feed.id"
               role="button"
               tabindex="0"
-              class="group/feed w-full flex items-center gap-2.5 pl-3 pr-2 py-2.5 rounded-[16px] text-left transition-all duration-150 active:scale-[0.985] cursor-pointer"
+              class="group/feed w-full flex items-center gap-2.5 pl-3 pr-2 py-2.5 rounded-corner-lg text-left transition-all duration-150 active:scale-[0.985] cursor-pointer"
               :class="
                 !settingsOpen && client.selectedFeedId === feed.id
                   ? 'bg-secondary-container text-on-secondary-container font-medium'
@@ -264,11 +264,11 @@ function onSelectFeed(feed: ClientFeedDto): void {
                 v-if="feed.icon_url"
                 :src="feed.icon_url"
                 alt=""
-                class="size-6 rounded-[8px] object-cover shrink-0 bg-surface-container-high"
+                class="size-6 rounded-corner-sm object-cover shrink-0 bg-surface-container-high"
               />
               <span
                 v-else
-                class="size-6 rounded-[8px] bg-primary/12 text-primary text-[11px] font-semibold flex items-center justify-center shrink-0"
+                class="size-6 rounded-corner-sm bg-primary/12 text-primary text-label-small font-semibold flex items-center justify-center shrink-0"
               >
                 {{ feedInitial(feed.title) }}
               </span>
@@ -315,14 +315,13 @@ function onSelectFeed(feed: ClientFeedDto): void {
     </div>
 
     <!-- Mobile MD3 Floating Action Button (Add Subscription) -->
-    <button
+    <MdFab
       v-if="client.activeAccount?.kind !== 'fever'"
-      type="button"
       title="添加订阅"
-      class="sm:hidden absolute right-4 bottom-4 z-30 size-14 rounded-[16px] bg-primary-container text-on-primary-container shadow-elevation-3 flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+      class="sm:hidden absolute right-4 bottom-4 z-30"
       @click="emit('openSubscribe')"
     >
       <LuPlus class="size-6" />
-    </button>
+    </MdFab>
   </aside>
 </template>

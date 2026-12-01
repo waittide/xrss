@@ -17,7 +17,7 @@ import {
   LuSun,
   LuX,
 } from 'vue-icons-plus/lu'
-import { MdIconButton } from '@/components/ui'
+import { MdBadge, MdIconButton } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useRssStore } from '@/stores/rss'
 import { useThemeStore } from '@/stores/theme'
@@ -104,7 +104,7 @@ async function handleLogout(): Promise<void> {
         <img
           :src="theme.appIconSrc"
           alt="XRSS"
-          class="size-10 rounded-[12px] shadow-elevation-1 shrink-0"
+          class="size-10 rounded-corner-md shadow-elevation-1 shrink-0"
         />
         <div class="hidden lg:flex flex-col min-w-0">
           <span class="text-title-medium font-semibold text-on-surface leading-tight">XRSS</span>
@@ -178,7 +178,7 @@ async function handleLogout(): Promise<void> {
         <img
           :src="theme.appIconSrc"
           alt="XRSS"
-          class="size-7 rounded-[8px] shrink-0"
+          class="size-7 rounded-corner-sm shrink-0"
         />
         <span class="text-title-medium font-semibold truncate ml-1">
           {{ activeMobileTitle }}
@@ -220,12 +220,11 @@ async function handleLogout(): Promise<void> {
           "
         >
           <component :is="item.icon" class="size-5" />
-          <span
+          <MdBadge
             v-if="item.badge > 0"
-            class="absolute -top-0.5 right-1.5 min-w-4 h-4 px-1 flex items-center justify-center rounded-corner-full bg-primary text-on-primary text-[10px] leading-none font-medium"
-          >
-            {{ item.badge > 99 ? '99+' : item.badge }}
-          </span>
+            :count="item.badge"
+            class="absolute -top-0.5 right-1.5"
+          />
         </span>
         <span v-if="theme.showNavLabels" class="text-label-small truncate max-w-full px-0.5">{{ item.label }}</span>
       </RouterLink>
@@ -247,7 +246,7 @@ async function handleLogout(): Promise<void> {
               <img
                 :src="theme.appIconSrc"
                 alt="XRSS"
-                class="size-9 rounded-[11px] shadow-elevation-1 shrink-0"
+                class="size-9 rounded-corner-md shadow-elevation-1 shrink-0"
               />
               <div class="flex flex-col min-w-0">
                 <span class="text-title-medium font-semibold leading-tight">XRSS</span>

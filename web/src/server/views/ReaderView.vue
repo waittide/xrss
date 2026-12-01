@@ -10,12 +10,11 @@ import {
   LuFileText,
   LuInbox,
   LuRefreshCw,
-  LuSearch,
   LuShield,
   LuStar,
   LuTrash2,
 } from 'vue-icons-plus/lu'
-import { MdButton, MdEmptyState, MdIconButton, MdSelect } from '@/components/ui'
+import { MdButton, MdEmptyState, MdIconButton, MdSearchBar, MdSelect } from '@/components/ui'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { EntryDto } from '@/types/api'
@@ -285,18 +284,11 @@ function stripExcerpt(html: string): string {
           </div>
         </div>
 
-        <!-- Search input -->
-        <div
-          class="flex items-center gap-2 h-10 px-3.5 rounded-corner-full bg-surface-container-high text-on-surface"
-        >
-          <LuSearch class="size-4 text-on-surface-variant shrink-0" />
-          <input
-            v-model="searchText"
-            type="search"
-            :placeholder="t('reader.searchPlaceholder')"
-            class="w-full bg-transparent text-body-medium outline-none placeholder:text-on-surface-variant/70"
-          />
-        </div>
+        <!-- MD3 Search Bar -->
+        <MdSearchBar
+          v-model="searchText"
+          :placeholder="t('reader.searchPlaceholder')"
+        />
 
         <!-- Category filter dropdown (scales cleanly with many categories) -->
         <MdSelect

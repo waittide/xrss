@@ -203,11 +203,11 @@ async function handleDelete(): Promise<void> {
           v-if="feed.icon_url"
           :src="feed.icon_url"
           alt=""
-          class="size-11 rounded-[14px] object-cover shrink-0 bg-surface-container-high"
+          class="size-11 rounded-corner-md object-cover shrink-0 bg-surface-container-high"
         />
         <span
           v-else
-          class="size-11 rounded-[14px] bg-primary-container text-on-primary-container text-title-medium font-semibold flex items-center justify-center shrink-0"
+          class="size-11 rounded-corner-md bg-primary-container text-on-primary-container text-title-medium font-semibold flex items-center justify-center shrink-0"
         >
           {{ feedInitial(feed.title) }}
         </span>
@@ -233,7 +233,7 @@ async function handleDelete(): Promise<void> {
         <button
           type="button"
           :disabled="refreshing"
-          class="flex items-center justify-center gap-2 h-11 px-4 rounded-[16px] bg-secondary-container/70 text-on-secondary-container hover:bg-secondary-container text-label-large font-medium transition-colors cursor-pointer disabled:opacity-50"
+          class="flex items-center justify-center gap-2 h-11 px-4 rounded-corner-lg bg-secondary-container/70 text-on-secondary-container hover:bg-secondary-container text-label-large font-medium transition-colors cursor-pointer disabled:opacity-50"
           @click="handleRefreshFeed"
         >
           <LuRefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" />
@@ -243,7 +243,7 @@ async function handleDelete(): Promise<void> {
         <button
           type="button"
           :disabled="markingRead"
-          class="flex items-center justify-center gap-2 h-11 px-4 rounded-[16px] bg-surface-container-high text-on-surface hover:bg-surface-container-highest text-label-large font-medium transition-colors cursor-pointer disabled:opacity-50"
+          class="flex items-center justify-center gap-2 h-11 px-4 rounded-corner-lg bg-surface-container-high text-on-surface hover:bg-surface-container-highest text-label-large font-medium transition-colors cursor-pointer disabled:opacity-50"
           @click="handleMarkFeedRead"
         >
           <LuCheckCheck class="size-4" />
@@ -332,7 +332,7 @@ async function handleDelete(): Promise<void> {
         </div>
       </template>
 
-      <p v-else class="text-body-small text-on-surface-variant bg-surface-container rounded-[16px] px-4 py-3">
+      <p v-else class="text-body-small text-on-surface-variant bg-surface-container rounded-corner-lg px-4 py-3">
         当前 Fever 协议账户仅支持阅读与同步，不支持编辑或取消订阅。
       </p>
     </div>

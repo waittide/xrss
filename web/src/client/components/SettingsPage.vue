@@ -279,7 +279,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
             v-for="item in sections"
             :key="item.id"
             type="button"
-            class="w-full flex items-center gap-4 px-4 py-4 rounded-[24px] text-left transition-colors cursor-pointer"
+            class="w-full flex items-center gap-4 px-4 py-4 rounded-corner-xl text-left transition-colors cursor-pointer"
             :class="
               activeSection === item.id
                 ? 'lg:bg-secondary-container lg:text-on-secondary-container hover:bg-on-surface/6'
@@ -327,7 +327,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
           <!-- 1. Accounts Sub-Page -->
           <template v-if="activeSection === 'accounts'">
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-4">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-title-medium text-on-surface">已连接账户</span>
                 <MdButton size="sm" variant="tonal" @click="emit('addAccount')">
@@ -340,7 +340,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                 <div
                   v-for="acc in client.accounts"
                   :key="acc.id"
-                  class="flex items-center justify-between gap-3 px-4 py-3.5 rounded-[20px] border transition-colors cursor-pointer"
+                  class="flex items-center justify-between gap-3 px-4 py-3.5 rounded-corner-lg-increased border transition-colors cursor-pointer"
                   :class="
                     client.activeAccountId === acc.id
                       ? 'bg-secondary-container/75 border-primary/40 text-on-secondary-container'
@@ -378,7 +378,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
           <!-- 2. Color & Style Sub-Page -->
           <template v-else-if="activeSection === 'color'">
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-5">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-5">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <MdSelect
                   :model-value="theme.mode"
@@ -413,7 +413,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
             </MdCard>
 
             <!-- Local Custom Fonts Import -->
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-3">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-3">
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                   <h3 class="text-title-medium text-on-surface">{{ t('settings.customFonts') }}</h3>
@@ -441,7 +441,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                 <div
                   v-for="f in uploadedFonts"
                   :key="f.id"
-                  class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[14px] bg-surface-container-low border border-outline-variant/35"
+                  class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-corner-md bg-surface-container-low border border-outline-variant/35"
                 >
                   <div class="min-w-0 flex-1">
                     <div class="text-body-medium font-medium text-on-surface truncate">
@@ -462,14 +462,14 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
             </MdCard>
 
             <!-- App Icon Switcher -->
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-3.5">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-3.5">
               <h3 class="text-title-medium text-on-surface">{{ t('settings.appIcon') }}</h3>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <button
                   v-for="preset in APP_ICON_PRESETS"
                   :key="preset.id"
                   type="button"
-                  class="flex items-center gap-2.5 p-2.5 rounded-[16px] border transition-colors cursor-pointer text-left"
+                  class="flex items-center gap-2.5 p-2.5 rounded-corner-lg border transition-colors cursor-pointer text-left"
                   :class="
                     theme.appIcon === preset.id
                       ? 'bg-secondary-container/75 border-primary text-on-secondary-container'
@@ -480,7 +480,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                   <img
                     :src="preset.src"
                     :alt="t(preset.labelKey)"
-                    class="size-10 rounded-[12px] shrink-0 shadow-elevation-1"
+                    class="size-10 rounded-corner-md shrink-0 shadow-elevation-1"
                   />
                   <span class="text-label-large font-medium truncate flex-1">{{ t(preset.labelKey) }}</span>
                   <LuCheck v-if="theme.appIcon === preset.id" class="size-4 text-primary shrink-0" />
@@ -488,7 +488,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               </div>
             </MdCard>
 
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-3.5">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-3.5">
               <h3 class="text-title-medium text-on-surface">{{ t('settings.seedColor') }}</h3>
               <div class="flex flex-wrap items-center gap-3">
                 <button
@@ -526,7 +526,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
             <MdCard
               variant="filled"
               padding="lg"
-              class="rounded-[24px] border border-outline-variant/40 bg-surface-container-low"
+              class="rounded-corner-xl border border-outline-variant/40 bg-surface-container-low"
             >
               <div class="text-label-medium text-primary mb-2">实时预览</div>
               <div :style="previewStyle" class="flex flex-col gap-2 text-on-surface">
@@ -538,7 +538,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               </div>
             </MdCard>
 
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-5">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-5">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <MdSelect
                   :model-value="client.readerPrefs.fontFamily"
@@ -607,7 +607,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
 
           <!-- 4. Language & About Sub-Page -->
           <template v-else>
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex flex-col gap-4">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex flex-col gap-4">
               <MdSelect
                 :model-value="String(locale)"
                 :label="t('settings.language')"
@@ -616,11 +616,11 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
               />
             </MdCard>
 
-            <MdCard variant="filled" padding="lg" class="rounded-[24px] flex items-center gap-3.5">
+            <MdCard variant="elevated" padding="lg" shape="xl" class="flex items-center gap-3.5">
               <img
                 :src="theme.appIconSrc"
                 alt="XRSS"
-                class="size-12 rounded-[14px] shrink-0 shadow-elevation-1"
+                class="size-12 rounded-corner-md shrink-0 shadow-elevation-1"
               />
               <div class="min-w-0">
                 <div class="text-title-medium text-on-surface">XRSS</div>

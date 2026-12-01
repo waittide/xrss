@@ -6,9 +6,8 @@ import {
   LuInbox,
   LuSearch,
   LuStar,
-  LuX,
 } from 'vue-icons-plus/lu'
-import { MdButton, MdEmptyState, MdIconButton } from '@/components/ui'
+import { MdButton, MdEmptyState, MdIconButton, MdSearchBar } from '@/components/ui'
 import type { ClientEntryDto } from '../api'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 import { useClientStore, type FlowFilter } from '../stores/client'
@@ -130,28 +129,14 @@ function formatTime(iso: string): string {
       </div>
     </header>
 
-    <!-- MD3 Search Pill Bar -->
+    <!-- MD3 Search Bar -->
     <div v-if="searchOpen" class="px-4 pb-3 shrink-0">
-      <div
-        class="flex items-center gap-2.5 h-11 px-4 rounded-corner-full bg-surface-container-high border border-outline-variant/30"
-      >
-        <LuSearch class="size-4 text-on-surface-variant shrink-0" />
-        <input
-          v-model="client.search"
-          type="search"
-          placeholder="搜索标题、正文或作者..."
-          autofocus
-          class="flex-1 bg-transparent text-body-medium text-on-surface placeholder:text-on-surface-variant/70 outline-none min-w-0 select-text"
-        />
-        <button
-          v-if="client.search"
-          type="button"
-          class="text-on-surface-variant hover:text-on-surface cursor-pointer"
-          @click="client.search = ''"
-        >
-          <LuX class="size-4" />
-        </button>
-      </div>
+      <MdSearchBar
+        v-model="client.search"
+        size="lg"
+        autofocus
+        placeholder="搜索标题、正文或作者..."
+      />
     </div>
 
     <!-- Pull-to-Refresh Article Stream -->
@@ -209,7 +194,7 @@ function formatTime(iso: string): string {
                 v-for="entry in section.entries"
                 :key="entry.id"
                 type="button"
-                class="w-full text-left px-4 py-3.5 rounded-[20px] transition-all duration-150 active:scale-[0.99] cursor-pointer flex gap-3.5 items-start border"
+                class="w-full text-left px-4 py-3.5 rounded-corner-lg-increased transition-all duration-150 active:scale-[0.99] cursor-pointer flex gap-3.5 items-start border"
                 :class="[
                   client.selectedEntry?.id === entry.id
                     ? 'bg-secondary-container/80 border-primary/25 text-on-secondary-container'
@@ -258,7 +243,7 @@ function formatTime(iso: string): string {
                   :src="entryThumb(entry)!"
                   alt=""
                   loading="lazy"
-                  class="size-19 rounded-[14px] object-cover shrink-0 bg-surface-container-high mt-0.5 border border-outline-variant/20"
+                  class="size-19 rounded-corner-md object-cover shrink-0 bg-surface-container-high mt-0.5 border border-outline-variant/20"
                 />
               </button>
             </div>

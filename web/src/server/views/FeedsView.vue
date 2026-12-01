@@ -10,7 +10,6 @@ import {
   LuPlus,
   LuRefreshCw,
   LuRss,
-  LuSearch,
   LuTrash2,
 } from 'vue-icons-plus/lu'
 import {
@@ -19,6 +18,7 @@ import {
   MdDialog,
   MdEmptyState,
   MdIconButton,
+  MdSearchBar,
   MdSelect,
   MdSwitch,
   MdTextField,
@@ -260,17 +260,12 @@ async function handleDeleteFeed(feed: FeedDto): Promise<void> {
           @update:model-value="(v) => (filterCategoryId = v === 'all' ? undefined : Number(v))"
         />
 
-        <div class="relative flex-1 min-w-0">
-          <LuSearch
-            class="size-4 text-on-surface-variant absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-          />
-          <input
-            v-model="feedSearch"
-            type="search"
-            :placeholder="t('reader.searchPlaceholder')"
-            class="w-full h-9 pl-10 pr-4 rounded-corner-full bg-surface-container-high text-body-medium text-on-surface placeholder:text-on-surface-variant outline-none border border-transparent focus:border-primary"
-          />
-        </div>
+        <MdSearchBar
+          v-model="feedSearch"
+          size="sm"
+          class="flex-1 min-w-0"
+          :placeholder="t('reader.searchPlaceholder')"
+        />
       </div>
 
       <!-- Feed list -->

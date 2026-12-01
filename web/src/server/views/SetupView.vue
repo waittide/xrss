@@ -51,7 +51,7 @@ async function onSubmit(): Promise<void> {
         <img
           :src="theme.appIconSrc"
           alt="XRSS"
-          class="size-14 rounded-[16px] shadow-elevation-1"
+          class="size-14 rounded-corner-lg shadow-elevation-1"
         />
         <h1 class="text-headline-small text-on-surface font-medium">{{ t('auth.setupTitle') }}</h1>
         <p class="text-body-medium text-on-surface-variant">{{ t('auth.setupSubtitle') }}</p>

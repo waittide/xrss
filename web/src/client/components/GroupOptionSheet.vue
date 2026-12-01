@@ -105,7 +105,7 @@ async function handleDelete(): Promise<void> {
     <template #header>
       <div v-if="category" class="flex items-center gap-3.5 min-w-0 flex-1">
         <span
-          class="size-11 rounded-[14px] bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0"
+          class="size-11 rounded-corner-md bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0"
         >
           <LuFolder class="size-5" />
         </span>
@@ -124,7 +124,7 @@ async function handleDelete(): Promise<void> {
       <button
         type="button"
         :disabled="markingRead"
-        class="flex items-center justify-center gap-2 h-11 px-4 rounded-[16px] bg-secondary-container/70 text-on-secondary-container hover:bg-secondary-container text-label-large font-medium transition-colors cursor-pointer disabled:opacity-50"
+        class="flex items-center justify-center gap-2 h-11 px-4 rounded-corner-lg bg-secondary-container/70 text-on-secondary-container hover:bg-secondary-container text-label-large font-medium transition-colors cursor-pointer disabled:opacity-50"
         @click="handleMarkRead"
       >
         <LuCheckCheck class="size-4" />
@@ -158,7 +158,7 @@ async function handleDelete(): Promise<void> {
         </div>
       </template>
 
-      <p v-else class="text-body-small text-on-surface-variant bg-surface-container rounded-[16px] px-4 py-3">
+      <p v-else class="text-body-small text-on-surface-variant bg-surface-container rounded-corner-lg px-4 py-3">
         当前 Fever 协议账户仅支持阅读与同步，不支持编辑分组。
       </p>
     </div>

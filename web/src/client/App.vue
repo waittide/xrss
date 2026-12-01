@@ -472,12 +472,13 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     <Teleport to="body">
       <div
         v-if="lightboxSrc"
-        class="fixed inset-0 z-70 bg-black/88 flex items-center justify-center p-4 cursor-zoom-out"
+        class="fixed inset-0 z-70 bg-scrim/88 flex items-center justify-center p-4 cursor-zoom-out"
         @click="lightboxSrc = null"
       >
         <button
           type="button"
-          class="fixed top-4 right-4 size-11 rounded-corner-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
+          aria-label="关闭大图"
+          class="fixed top-4 right-4 size-11 rounded-corner-full bg-inverse-surface/90 text-inverse-on-surface flex items-center justify-center hover:bg-inverse-surface transition-colors cursor-pointer shadow-elevation-2"
           @click="lightboxSrc = null"
         >
           <LuX class="size-5" />

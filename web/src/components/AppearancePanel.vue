@@ -226,7 +226,7 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
           <img
             :src="preset.src"
             :alt="t(preset.labelKey)"
-            class="size-10 rounded-[12px] shrink-0 shadow-elevation-1"
+            class="size-10 rounded-corner-md shrink-0 shadow-elevation-1"
           />
           <span class="text-label-large font-medium truncate flex-1">{{ t(preset.labelKey) }}</span>
           <LuCheck v-if="theme.appIcon === preset.id" class="size-4 text-primary shrink-0" />

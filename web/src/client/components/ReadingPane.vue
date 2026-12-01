@@ -182,7 +182,7 @@ function onArticleBodyClick(e: MouseEvent): void {
             <button
               v-if="prevEntry"
               type="button"
-              class="flex flex-col gap-1 p-4 rounded-[20px] bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 text-left transition-colors cursor-pointer"
+              class="flex flex-col gap-1 p-4 rounded-corner-lg-increased bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 text-left transition-colors cursor-pointer"
               @click="emit('openEntry', prevEntry)"
             >
               <span class="text-label-small text-primary font-medium">上一篇</span>
@@ -195,7 +195,7 @@ function onArticleBodyClick(e: MouseEvent): void {
             <button
               v-if="nextEntry"
               type="button"
-              class="flex flex-col gap-1 p-4 rounded-[20px] bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 text-left sm:text-right transition-colors cursor-pointer"
+              class="flex flex-col gap-1 p-4 rounded-corner-lg-increased bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 text-left sm:text-right transition-colors cursor-pointer"
               @click="emit('openEntry', nextEntry)"
             >
               <span class="text-label-small text-primary font-medium">下一篇</span>
