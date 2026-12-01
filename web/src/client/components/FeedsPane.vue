@@ -203,7 +203,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
 
       <div
         ref="scrollRef"
-        class="h-full overflow-y-auto px-4 pt-0 sm:pt-1 pb-8 sm:pb-6 flex flex-col gap-3.5 overscroll-y-contain"
+        class="h-full overflow-y-auto px-4 pt-0 sm:pt-1 pb-8 sm:pb-6 overscroll-y-contain"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
@@ -216,6 +216,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
         @mousemove="ptr.onMouseMove"
         @mouseup="ptr.onMouseUp"
       >
+        <div class="flex flex-col gap-3.5">
         <!-- Mobile ReadYou DisplayText (Account Name -> Tap to switch / rename account) -->
         <button
           type="button"
@@ -403,13 +404,7 @@ function onSelectFeed(feed: ClientFeedDto): void {
         >
           <template #icon><LuRss class="size-6" /></template>
         </MdEmptyState>
-
-        <p
-          v-else-if="client.sidebar.feeds.length > 0"
-          class="text-center text-label-small text-on-surface-variant/65 pt-1 pb-2"
-        >
-          下拉刷新 · 长按订阅源或分组可编辑
-        </p>
+        </div>
       </div>
     </div>
   </aside>
