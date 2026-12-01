@@ -128,3 +128,38 @@ pub fn apply_desktop_window_icon(app_handle: &tauri::AppHandle, variant: AppIcon
         }
     }
 }
+
+#[cfg(target_os = "ios")]
+pub fn apply_ios_alternate_icon(app_handle: &tauri::AppHandle, variant: AppIconVariant) {
+    let icon_name = match variant {
+        AppIconVariant::Cobalt => None,
+        other => Some(other.as_str().to_string()),
+    };
+    if let Err(err) = app_handle.run_on_main_thread(move || {
+        use objc2::MainThreadMarker;
+        use objc2_foundation::NSString;
+        use objc2_ui_kit::UIApplication;
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            tracing::warn!("iOS icon switch skipped: not executing on main thread");
+            return;
+        };
+        let app = UIApplication::sharedApplication(mtm);
+        if !app.supportsAlternateIcons() {
+            tracing::warn!("iOS device/bundle reports supportsAlternateIcons = false");
+            return;
+        }
+        let current = app.alternateIconName().map(|s| s.to_string());
+        if current == icon_name {
+            return;
+        }
+        let desired = icon_name.as_deref().map(NSString::from_str);
+        app.setAlternateIconName_completionHandler(desired.as_deref(), None);
+    }) {
+        tracing::warn!(
+            icon = variant.as_str(),
+            error = %err,
+            "failed to schedule iOS alternate icon update on main thread"
+        );
+    }
+}

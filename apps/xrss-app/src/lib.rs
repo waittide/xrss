@@ -109,7 +109,14 @@ pub fn run() {
                     app_icon::apply_desktop_window_icon(&handle, variant);
                 }))
             };
-            #[cfg(not(desktop))]
+            #[cfg(target_os = "ios")]
+            let icon_applier: Option<app_icon::IconApplier> = {
+                let handle = app.handle().clone();
+                Some(std::sync::Arc::new(move |variant| {
+                    app_icon::apply_ios_alternate_icon(&handle, variant);
+                }))
+            };
+            #[cfg(all(not(desktop), not(target_os = "ios")))]
             let icon_applier: Option<app_icon::IconApplier> = None;
 
             let gw = tauri::async_runtime::block_on(gateway::start_gateway_with_icon_applier(

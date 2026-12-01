@@ -764,12 +764,7 @@ jobs:
           '
           cargo tauri ios init --ci
           cargo tauri icon icons/icon-ios.png --ios-color "#0B57D0"
-          for plist in gen/apple/*/Info.plist; do
-            test -f "$plist"
-            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity:NSAllowsLocalNetworking" "$plist" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
-          done
+          python3 scripts/configure_ios.py
 
       - name: Build unsigned iOS IPA (aarch64)
         working-directory: apps/xrss-app

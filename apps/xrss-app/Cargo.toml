@@ -43,6 +43,11 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 uuid = { version = "1.29.2", features = ["v4", "serde"] }
 xrss-core = { path = "../../crates/xrss-core" }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSError"] }
+objc2-ui-kit = { version = "0.3", features = ["UIApplication", "UIResponder", "block2"] }
+
 [dev-dependencies]
 tempfile = "3.27.0"
 xrss = { path = "../../crates/xrss" }
