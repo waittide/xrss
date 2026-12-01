@@ -617,11 +617,19 @@ a,
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   margin: 1.25rem 0;
   border-radius: var(--radius-corner-md);
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
   background: var(--md-sys-color-surface-container-lowest);
+}
+.xrss-prose .xrss-table-wrap::-webkit-scrollbar,
+.rss-prose .xrss-table-wrap::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .xrss-prose table,
 .rss-prose table {
