@@ -154,7 +154,7 @@ function formatTime(iso: string): string {
 
       <div
         ref="scrollRef"
-        class="h-full overflow-y-auto px-3 pb-4 overscroll-y-contain"
+        class="h-full overflow-y-auto pb-4 overscroll-y-contain"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
@@ -178,22 +178,22 @@ function formatTime(iso: string): string {
           v-else-if="!client.entries.length"
           title="暂无文章"
           description="下拉刷新获取最新内容，或切换筛选条件。"
-          class="py-16"
+          class="py-16 px-3"
         >
           <template #icon><LuInbox class="size-6" /></template>
         </MdEmptyState>
 
         <template v-else>
-          <div v-for="section in groupedEntries" :key="section.key" class="mb-3">
-            <!-- MD3 Sticky Date Header -->
+          <div v-for="section in groupedEntries" :key="section.key" class="pb-3 last:pb-0">
+            <!-- MD3 Sticky Date Header (opaque full-width; pb-3 inside section eliminates gap on date handoff) -->
             <div
-              class="sticky top-0 z-10 px-2.5 py-2 bg-surface/92 backdrop-blur-md text-label-medium font-medium text-primary"
+              class="sticky top-0 z-10 px-5.5 py-2 bg-surface text-label-medium font-medium text-primary"
             >
               {{ section.label }}
             </div>
 
             <!-- MD3 Tonal Article Cards -->
-            <div class="flex flex-col gap-2">
+            <div class="flex flex-col gap-2 px-3">
               <button
                 v-for="entry in section.entries"
                 :key="entry.id"
