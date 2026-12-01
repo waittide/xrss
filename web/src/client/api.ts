@@ -226,6 +226,11 @@ export const clientApi = {
       method: 'POST',
       body: payload,
     }),
+  updateAccount: (id: string, payload: { name: string }) =>
+    clientFetch<PublicAccountDto>(`/_app/api/accounts/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: payload,
+    }),
   deleteAccount: (id: string) =>
     clientFetch<void>(`/_app/api/accounts/${encodeURIComponent(id)}`, {
       method: 'DELETE',

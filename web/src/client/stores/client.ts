@@ -389,6 +389,20 @@ export const useClientStore = defineStore('xrss-client', () => {
     accounts.value = await clientApi.listAccounts()
   }
 
+  function isAccountNameTaken(name: string, excludeId?: string): boolean {
+    const needle = name.trim().toLowerCase()
+    if (!needle) return false
+    return accounts.value.some(
+      (a) => a.id !== excludeId && a.name.trim().toLowerCase() === needle,
+    )
+  }
+
+  async function renameAccount(id: string, name: string): Promise<PublicAccountDto> {
+    const updated = await clientApi.updateAccount(id, { name: name.trim() })
+    accounts.value = accounts.value.map((a) => (a.id === updated.id ? updated : a))
+    return updated
+  }
+
   return {
     accounts,
     systemFonts,
@@ -424,5 +438,7 @@ export const useClientStore = defineStore('xrss-client', () => {
     markCurrentScopeRead,
     refreshCurrentAccount,
     reloadAccounts,
+    isAccountNameTaken,
+    renameAccount,
   }
 })

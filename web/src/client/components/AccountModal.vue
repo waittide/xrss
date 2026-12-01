@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { MdButton, MdDialog, MdSelect, MdSwitch, MdTextField } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type AccountKind } from '../api'
@@ -27,15 +27,35 @@ const testing = ref(false)
 const saving = ref(false)
 const testResult = ref('')
 
-const kinds: { id: AccountKind; label: string; placeholder: string }[] = [
-  { id: 'miniflux', label: 'XRSS（Miniflux 协议）', placeholder: 'https://xrss.example.com' },
-  { id: 'fever', label: 'Fever 协议', placeholder: 'https://xrss.example.com/fever/' },
-  { id: 'google_reader', label: 'Google Reader（FreshRSS 兼容）', placeholder: 'https://xrss.example.com' },
+const kinds: { id: AccountKind; label: string; defaultName: string; placeholder: string }[] = [
+  { id: 'miniflux', label: 'XRSS（Miniflux 协议）', defaultName: 'XRSS', placeholder: 'https://xrss.example.com' },
+  { id: 'fever', label: 'Fever 协议', defaultName: 'Fever', placeholder: 'https://xrss.example.com/fever/' },
+  { id: 'google_reader', label: 'Google Reader（FreshRSS 兼容）', defaultName: 'Google Reader', placeholder: 'https://xrss.example.com' },
 ]
+
+function uniqueFallbackName(): string {
+  const base = kinds.find((k) => k.id === kind.value)?.defaultName || '账户'
+  if (!client.isAccountNameTaken(base)) return base
+  let idx = 2
+  while (client.isAccountNameTaken(`${base} ${idx}`)) {
+    idx += 1
+  }
+  return `${base} ${idx}`
+}
+
+const resolvedName = computed(() => name.value.trim() || uniqueFallbackName())
+
+const nameError = computed(() => {
+  const raw = name.value.trim()
+  if (!raw) return ''
+  if (raw.length > 60) return '账户名称不能超过 60 个字符'
+  if (client.isAccountNameTaken(raw)) return `账户名称「${raw}」已存在`
+  return ''
+})
 
 function currentPayload() {
   return {
-    name: name.value.trim() || kinds.find((k) => k.id === kind.value)?.label || 'Account',
+    name: resolvedName.value,
     kind: kind.value,
     base_url: baseUrl.value.trim(),
     allow_insecure_tls: allowInsecure.value,
@@ -62,6 +82,7 @@ async function handleTest(): Promise<void> {
 }
 
 async function handleSave(): Promise<void> {
+  if (nameError.value) return
   saving.value = true
   try {
     const acc = await clientApi.addAccount(currentPayload())
@@ -93,7 +114,13 @@ async function handleSave(): Promise<void> {
         @update:model-value="(v) => (kind = v as AccountKind)"
       />
 
-      <MdTextField v-model="name" label="账户名称" placeholder="我的 XRSS 服务" />
+      <MdTextField
+        v-model="name"
+        label="账户名称"
+        :placeholder="uniqueFallbackName()"
+        :error="nameError"
+        helper="名称不可与已有账户重复"
+      />
       <MdTextField
         v-model="baseUrl"
         label="服务器地址"
@@ -125,7 +152,11 @@ async function handleSave(): Promise<void> {
         测试连接
       </MdButton>
       <MdButton variant="text" @click="emit('close')">取消</MdButton>
-      <MdButton :loading="saving" :disabled="!baseUrl.trim()" @click="handleSave">
+      <MdButton
+        :loading="saving"
+        :disabled="!baseUrl.trim() || Boolean(nameError)"
+        @click="handleSave"
+      >
         保存并切换
       </MdButton>
     </template>

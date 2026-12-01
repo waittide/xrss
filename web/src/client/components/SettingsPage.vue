@@ -7,6 +7,7 @@ import {
   LuChevronRight,
   LuGlobe,
   LuPalette,
+  LuPencil,
   LuPlus,
   LuTrash2,
   LuType,
@@ -17,10 +18,12 @@ import {
   MdButton,
   MdCard,
   MdColorPicker,
+  MdDialog,
   MdIconButton,
   MdSelect,
   MdSlider,
   MdSwitch,
+  MdTextField,
 } from '@/components/ui'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -102,6 +105,39 @@ const activeSectionMeta = computed(
 )
 
 const uploadingFont = ref(false)
+const renamingAccount = ref<PublicAccountDto | null>(null)
+const renameDraft = ref('')
+const savingRename = ref(false)
+
+const renameDraftError = computed(() => {
+  if (!renamingAccount.value) return ''
+  const trimmed = renameDraft.value.trim()
+  if (!trimmed) return '账户名称不能为空'
+  if (trimmed.length > 60) return '账户名称不能超过 60 个字符'
+  if (client.isAccountNameTaken(trimmed, renamingAccount.value.id)) {
+    return `账户名称「${trimmed}」已存在`
+  }
+  return ''
+})
+
+function openRenameAccount(acc: PublicAccountDto): void {
+  renamingAccount.value = acc
+  renameDraft.value = acc.name
+}
+
+async function submitRenameAccount(): Promise<void> {
+  if (!renamingAccount.value || renameDraftError.value) return
+  savingRename.value = true
+  try {
+    const updated = await client.renameAccount(renamingAccount.value.id, renameDraft.value)
+    snackbar.show(`已重命名为「${updated.name}」`)
+    renamingAccount.value = null
+  } catch (err) {
+    snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    savingRename.value = false
+  }
+}
 
 const modeOptions = computed(() => [
   { value: 'system', label: t('settings.modeSystem') },
@@ -364,13 +400,21 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                       {{ acc.base_url ? `· ${acc.base_url}` : '' }}
                     </div>
                   </div>
-                  <MdIconButton
-                    v-if="acc.kind !== 'local'"
-                    title="移除账户"
-                    @click.stop="removeAccount(acc)"
-                  >
-                    <LuTrash2 class="size-4 text-error" />
-                  </MdIconButton>
+                  <div class="flex items-center gap-0.5 shrink-0">
+                    <MdIconButton
+                      title="重命名账户"
+                      @click.stop="openRenameAccount(acc)"
+                    >
+                      <LuPencil class="size-4" />
+                    </MdIconButton>
+                    <MdIconButton
+                      v-if="acc.kind !== 'local'"
+                      title="移除账户"
+                      @click.stop="removeAccount(acc)"
+                    >
+                      <LuTrash2 class="size-4 text-error" />
+                    </MdIconButton>
+                  </div>
                 </div>
               </div>
             </MdCard>
@@ -633,5 +677,30 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
         </div>
       </div>
     </div>
+
+    <MdDialog
+      :open="Boolean(renamingAccount)"
+      title="自定义账户名称"
+      max-width="max-w-sm"
+      @close="renamingAccount = null"
+    >
+      <MdTextField
+        v-model="renameDraft"
+        label="账户名称"
+        placeholder="输入唯一的账户名称"
+        :error="renameDraftError"
+        helper="名称不可与已有账户重复"
+      />
+      <template #actions>
+        <MdButton variant="text" @click="renamingAccount = null">取消</MdButton>
+        <MdButton
+          :loading="savingRename"
+          :disabled="Boolean(renameDraftError)"
+          @click="submitRenameAccount"
+        >
+          保存
+        </MdButton>
+      </template>
+    </MdDialog>
   </section>
 </template>
