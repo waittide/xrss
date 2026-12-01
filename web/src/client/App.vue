@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { LuX } from 'vue-icons-plus/lu'
 import { MdConfirmHost, MdSnackbarHost } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
+import { setHostSystemFonts } from '@/theme/customFonts'
 import {
   registerNativeIconSync,
   registerNativePrefsSync,
@@ -137,12 +138,17 @@ watch(settingsOpen, (open) => {
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
   try {
-    const [diskPrefs, nativeIcon] = await Promise.all([
+    const [health, diskPrefs, nativeIcon] = await Promise.all([
+      clientApi.getHealth().catch(() => null),
       clientApi.getPreferences().catch(() => null),
       clientApi.getAppIcon().catch(() => null),
       client.loadSystemFonts(),
       client.loadCustomFonts(),
     ])
+
+    if (Array.isArray(health?.host_system_fonts) && health.host_system_fonts.length > 0) {
+      setHostSystemFonts(health.host_system_fonts)
+    }
 
     const mergedTheme: Partial<StoredThemePrefs> = {}
     if (diskPrefs && typeof diskPrefs === 'object') {

@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, Request, State};
 use axum::handler::Handler;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -31,6 +31,7 @@ use crate::accounts::{
     LOCAL_ACCOUNT_ID,
 };
 use crate::app_icon::{AppIconStore, AppIconVariant, IconApplier};
+use crate::host_fonts::{HostFontsBridge, HostSystemFontSource};
 use crate::sync_client::{
     ClientCategory, ClientEntry, ClientEntryFilter, ClientEntryPage, ClientFeed, ClientSidebar,
     RemoteSyncClient,
@@ -48,6 +49,7 @@ pub struct ClientGatewayState {
     pub accounts: AccountStore,
     pub app_icon: AppIconStore,
     pub custom_fonts: FontService,
+    pub host_fonts: HostFontsBridge,
     pub preferences_path: PathBuf,
     pub preferences: Arc<tokio::sync::RwLock<serde_json::Map<String, Value>>>,
     pub local_rss: RssService,
@@ -62,6 +64,7 @@ pub struct RunningClientGateway {
     pub addr: SocketAddr,
     pub url: String,
     pub initial_app_icon: AppIconVariant,
+    pub host_fonts: HostFontsBridge,
     shutdown_tx: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
 }
@@ -110,6 +113,7 @@ pub async fn build_state(
     let accounts = AccountStore::load(&data_dir)?;
     let app_icon = AppIconStore::open(data_dir.join("app_icon"), icon_applier);
     let custom_fonts = FontService::new(FsFontStore::new(data_dir.join("fonts")));
+    let host_fonts = HostFontsBridge::new();
     let preferences_path = data_dir.join("preferences.json");
     let initial_prefs = std::fs::read(&preferences_path)
         .ok()
@@ -141,6 +145,7 @@ pub async fn build_state(
         accounts,
         app_icon,
         custom_fonts,
+        host_fonts,
         preferences_path,
         preferences,
         local_rss,
@@ -235,6 +240,7 @@ pub fn build_router(state: ClientGatewayState) -> Router {
     Router::new()
         .nest("/_app/api", api)
         .route("/_app/icons/{icon_id}", get(local_icon_handler))
+        .route("/_app/fonts/host/{slot}", get(host_font_file_handler))
         .route("/_app/fonts/sys/{font_id}", get(system_font_file_handler))
         .route(
             "/_app/fonts/custom/{font_id}",
@@ -280,6 +286,7 @@ pub async fn start_gateway_with_icon_applier(
     )
     .await?;
     let initial_app_icon = state.app_icon.current();
+    let host_fonts = state.host_fonts.clone();
     let router = build_router(state);
     let listener = TcpListener::bind(bind_addr).await?;
     let addr = listener.local_addr()?;
@@ -298,6 +305,7 @@ pub async fn start_gateway_with_icon_applier(
         addr,
         url,
         initial_app_icon,
+        host_fonts,
         shutdown_tx: Some(shutdown_tx),
         join: Some(join),
     })
@@ -364,12 +372,49 @@ async fn resolve_account(
 // API Handlers
 // -----------------------------------------------------------------------------
 
-async fn health_handler() -> Json<Value> {
+async fn health_handler(State(state): State<ClientGatewayState>) -> Json<Value> {
+    let host_system_fonts = state.host_fonts.query_font_dtos().await;
     Json(json!({
         "status": "ok",
         "mode": "tauri-standalone",
         "version": env!("CARGO_PKG_VERSION"),
+        "host_system_fonts": host_system_fonts,
     }))
+}
+
+async fn host_font_file_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath(slot): AxumPath<usize>,
+) -> Response {
+    let Some(entry) = state.host_fonts.get_font(slot) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (body, content_len) = match entry.source {
+        HostSystemFontSource::File(path) => match tokio::fs::read(&path).await {
+            Ok(bytes) => {
+                let len = bytes.len();
+                (Body::from(bytes), len)
+            }
+            Err(_) => return StatusCode::NOT_FOUND.into_response(),
+        },
+        HostSystemFontSource::Memory(bytes) => {
+            let len = bytes.len();
+            (Body::from(bytes.to_vec()), len)
+        }
+    };
+
+    let mut res = (StatusCode::OK, body).into_response();
+    let headers = res.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(entry.mime_type));
+    if let Ok(cl) = HeaderValue::from_str(&content_len.to_string()) {
+        headers.insert(CONTENT_LENGTH, cl);
+    }
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=300"),
+    );
+    res
 }
 
 const MAX_SYSTEM_FONT_FILE_BYTES: u64 = 48 * 1024 * 1024;

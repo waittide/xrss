@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod app_icon;
 pub mod gateway;
+pub mod host_fonts;
 pub mod sync_client;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -128,6 +129,7 @@ pub fn run() {
                 icon_applier,
             ))?;
             let boot_url = format!("{}/#_app_boot={launch_token}", gw.url);
+            let host_fonts = gw.host_fonts.clone();
             #[cfg(desktop)]
             let initial_icon = gw.initial_app_icon;
             tracing::info!(url = %gw.url, "XRSS Tauri local gateway started");
@@ -135,8 +137,9 @@ pub fn run() {
             app.manage(GatewayStateGuard(Mutex::new(Some(gw))));
 
             let parsed_url: tauri::Url = boot_url.parse()?;
-            if let Some(window) = app.get_webview_window("main") {
+            let main_window = if let Some(window) = app.get_webview_window("main") {
                 window.navigate(parsed_url)?;
+                window
             } else {
                 #[allow(unused_mut)]
                 let mut builder = tauri::WebviewWindowBuilder::new(
@@ -153,8 +156,10 @@ pub fn run() {
                         .resizable(true)
                         .center();
                 }
-                builder.build()?;
-            }
+                builder.build()?
+            };
+
+            host_fonts.attach_window(&main_window);
 
             #[cfg(desktop)]
             app_icon::apply_desktop_window_icon(app.handle(), initial_icon);

@@ -496,5 +496,76 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         .unwrap();
     assert_eq!(dup_rename.status(), StatusCode::CONFLICT);
 
+    // 7. Host default system font bridge (Android Typeface.DEFAULT streaming)
+    let health_empty: Value = http
+        .get(format!("{base}/_app/api/health"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health_empty["host_system_fonts"], json!([]));
+
+    let missing_host_font = http
+        .get(format!("{base}/_app/fonts/host/0"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_host_font.status(), StatusCode::NOT_FOUND);
+
+    let sample_ttf = vec![
+        0x00u8, 0x01, 0x00, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0, b'f', b'v', b'a', b'r',
+    ];
+    gw.host_fonts
+        .set_fonts(vec![xrss_app_lib::host_fonts::HostSystemFontEntry {
+            source: xrss_app_lib::host_fonts::HostSystemFontSource::Memory(std::sync::Arc::from(
+                sample_ttf.clone(),
+            )),
+            mime_type: "font/ttf",
+            dto: xrss_app_lib::host_fonts::HostSystemFontFaceDto {
+                slot: 0,
+                family_index: 0,
+                css_format: "truetype".to_string(),
+                variable: true,
+                weight: None,
+            },
+        }]);
+
+    let health_with_fonts: Value = http
+        .get(format!("{base}/_app/api/health"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health_with_fonts["host_system_fonts"][0]["slot"], 0);
+    assert_eq!(health_with_fonts["host_system_fonts"][0]["variable"], true);
+
+    let streamed_host_font = http
+        .get(format!("{base}/_app/fonts/host/0"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(streamed_host_font.status(), StatusCode::OK);
+    assert_eq!(
+        streamed_host_font.headers().get("content-type").unwrap(),
+        "font/ttf"
+    );
+    assert_eq!(
+        streamed_host_font
+            .headers()
+            .get("x-content-type-options")
+            .unwrap(),
+        "nosniff"
+    );
+    assert_eq!(
+        streamed_host_font.bytes().await.unwrap().as_ref(),
+        sample_ttf.as_slice()
+    );
+
     gw.shutdown();
 }

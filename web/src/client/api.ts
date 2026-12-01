@@ -1,4 +1,4 @@
-import type { ClientSystemFontDto } from '@/theme/customFonts'
+import type { ClientSystemFontDto, HostSystemFontFaceDto } from '@/theme/customFonts'
 import type { CustomFontDto } from '@/types/api'
 
 export type AccountKind = 'local' | 'miniflux' | 'fever' | 'google_reader'
@@ -168,6 +168,13 @@ async function clientFetch<T>(
 }
 
 export const clientApi = {
+  getHealth: () =>
+    clientFetch<{
+      status: string
+      mode: string
+      version: string
+      host_system_fonts?: HostSystemFontFaceDto[]
+    }>('/_app/api/health'),
   getPreferences: () => clientFetch<Record<string, unknown>>('/_app/api/preferences'),
   putPreferences: (patch: Record<string, unknown>) =>
     clientFetch<Record<string, unknown>>('/_app/api/preferences', {

@@ -4,6 +4,7 @@ import {
   activateSystemFontStyle,
   clientSystemFonts,
   findClientSystemFont,
+  resolveSystemFontStack,
   setClientCustomFonts,
   setClientSystemFonts,
   systemFontFamilyName,
@@ -84,7 +85,7 @@ export function buildReaderFontOptions(systemFonts: string[], current?: string) 
 
 export function buildUiFontOptions(systemFonts: string[], current?: string) {
   const presets: { value: string; label: string; badge?: string; previewFont?: string }[] = [
-    { value: '', label: '系统默认', badge: '默认', previewFont: undefined },
+    { value: '', label: '系统默认', badge: '默认', previewFont: resolveSystemFontStack() },
     { value: 'serif', label: '衬线', badge: '预设', previewFont: resolveReaderFontFamily('serif', false) },
     { value: 'mono', label: '等宽', badge: '预设', previewFont: resolveReaderFontFamily('mono', false) },
   ]

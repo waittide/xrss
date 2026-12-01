@@ -9,6 +9,7 @@ import {
 import {
   activateSystemFontStyle,
   clientSystemFonts,
+  hostSystemFonts,
   resolveUiFontStack,
   uploadedFonts,
 } from '@/theme/customFonts'
@@ -143,13 +144,16 @@ export const useThemeStore = defineStore('theme', () => {
   )
 
   watch(
-    [uiFont, uploadedFonts, clientSystemFonts],
+    [uiFont, uploadedFonts, clientSystemFonts, hostSystemFonts],
     () => {
       applyUiFontNow()
-      writeStored({ ui_font: uiFont.value })
     },
     { immediate: true },
   )
+
+  watch(uiFont, (next) => {
+    writeStored({ ui_font: next })
+  })
 
   watch(showNavLabels, (next) => {
     writeStored({ show_nav_labels: next })
