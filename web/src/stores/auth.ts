@@ -30,10 +30,7 @@ export const useAuthStore = defineStore('auth', () => {
       theme.setMode(u.preferences.theme_mode)
     }
     if (u.preferences.theme_seed) {
-      theme.setSeed(u.preferences.theme_seed)
-    }
-    if (typeof u.preferences.amoled_dark === 'boolean') {
-      theme.setAmoledDark(u.preferences.amoled_dark)
+      theme.setAccent(u.preferences.theme_seed)
     }
     if (u.preferences.app_icon) {
       theme.setAppIcon(u.preferences.app_icon, false)

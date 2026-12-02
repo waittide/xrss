@@ -2,11 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuTrash2, LuUpload } from 'vue-icons-plus/lu'
-import { MdColorPicker, MdSelect } from '@/components/ui'
+import { Badge, Button, Card, Select, Separator, Switch } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
-import { SEED_PRESETS, useThemeStore } from '@/stores/theme'
+import { THEME_ACCENTS, useThemeStore } from '@/stores/theme'
 import { APP_ICON_PRESETS } from '@/theme/appIcons'
 import {
   deleteServerFont,
@@ -15,7 +15,7 @@ import {
   uploadedFonts,
   uploadServerFont,
 } from '@/theme/customFonts'
-import type { ThemeMode } from '@/theme/md3'
+import type { ThemeMode } from '@/theme/shadcn'
 
 const { t, locale } = useI18n()
 const theme = useThemeStore()
@@ -37,8 +37,8 @@ function syncPrefsToServer(): void {
       preferences: {
         ...auth.user.preferences,
         theme_mode: theme.mode,
-        theme_seed: theme.seed,
-        amoled_dark: theme.amoledDark,
+        theme_seed: theme.accent,
+        amoled_dark: false,
         language: String(locale.value),
         app_icon: theme.appIcon,
         ui_font: theme.uiFont,
@@ -67,32 +67,13 @@ const appIconOptions = computed(() =>
   })),
 )
 
-const seedColorOptions = computed(() => {
-  const presets = SEED_PRESETS.map((preset) => ({
-    value: preset.hex,
+const accentOptions = computed(() =>
+  THEME_ACCENTS.map((preset) => ({
+    value: preset.id,
     label: t(preset.labelKey),
-    colorSwatch: preset.hex,
-  }))
-  const current = theme.seed.toLowerCase()
-  const matched = presets.some((p) => p.value.toLowerCase() === current)
-  if (!matched && theme.seed) {
-    return [
-      {
-        value: theme.seed,
-        label: `${t('settings.seedCustom')} (${theme.seed})`,
-        colorSwatch: theme.seed,
-      },
-      ...presets,
-    ]
-  }
-  return presets
-})
-
-const selectedSeedOptionValue = computed(() => {
-  const current = theme.seed.toLowerCase()
-  const match = SEED_PRESETS.find((p) => p.hex.toLowerCase() === current)
-  return match ? match.hex : theme.seed
-})
+    colorSwatch: preset.swatch,
+  })),
+)
 
 const uiFontOptions = computed(() => [
   {
@@ -138,19 +119,11 @@ function onUiFontChange(val: string): void {
   syncPrefsToServer()
 }
 
-function onAmoledToggle(ev: Event): void {
-  const checked = Boolean((ev.target as { checked?: boolean }).checked)
-  theme.setAmoledDark(checked)
-  syncPrefsToServer()
-}
-
-function onNavLabelsToggle(ev: Event): void {
-  const checked = Boolean((ev.target as { checked?: boolean }).checked)
+function onNavLabelsToggle(checked: boolean): void {
   theme.setShowNavLabels(checked)
 }
 
-function onTitleSuffixToggle(ev: Event): void {
-  const checked = Boolean((ev.target as { checked?: boolean }).checked)
+function onTitleSuffixToggle(checked: boolean): void {
   theme.setShowTitleSuffix(checked)
   syncPrefsToServer()
 }
@@ -160,9 +133,9 @@ function onAppIconChange(id: string): void {
   syncPrefsToServer()
 }
 
-function onSeedChange(hex: string): void {
-  if (hex) {
-    theme.setSeed(hex)
+function onAccentChange(id: string): void {
+  if (id) {
+    theme.setAccent(id)
     syncPrefsToServer()
   }
 }
@@ -208,313 +181,128 @@ async function handleDeleteFont(id: string, name: string): Promise<void> {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   }
 }
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`
+}
 </script>
 
 <template>
-  <div class="appearance-panel">
-    <!-- Mode, Language, Font, Icon & Theme Color -->
-    <m3e-card variant="filled" class="panel-card">
-      <div slot="content" class="card-body">
-        <div class="grid-3">
-          <MdSelect
-            :model-value="theme.mode"
-            :label="t('settings.themeMode')"
-            :options="modeOptions"
-            @update:model-value="onModeChange"
-          />
+  <div class="flex flex-col gap-4">
+    <!-- Core Appearance Settings -->
+    <Card class="p-5 flex flex-col gap-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <Select
+          :model-value="theme.mode"
+          :label="t('settings.themeMode')"
+          :options="modeOptions"
+          @update:model-value="onModeChange"
+        />
+        <Select
+          :model-value="String(locale)"
+          :label="t('settings.language')"
+          :options="languageOptions"
+          @update:model-value="onLocaleChange"
+        />
+        <Select
+          :model-value="theme.uiFont"
+          :label="t('settings.appFont')"
+          searchable
+          :search-placeholder="t('settings.searchFonts')"
+          :options="uiFontOptions"
+          @update:model-value="onUiFontChange"
+        />
+      </div>
 
-          <MdSelect
-            :model-value="String(locale)"
-            :label="t('settings.language')"
-            :options="languageOptions"
-            @update:model-value="onLocaleChange"
-          />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Select
+          :model-value="theme.appIcon"
+          :label="t('settings.appIcon')"
+          :options="appIconOptions"
+          @update:model-value="onAppIconChange"
+        />
+        <Select
+          :model-value="theme.accent"
+          :label="t('settings.seedColor')"
+          :options="accentOptions"
+          @update:model-value="onAccentChange"
+        />
+      </div>
 
-          <MdSelect
-            :model-value="theme.uiFont"
-            :label="t('settings.appFont')"
-            searchable
-            :search-placeholder="t('settings.searchFonts')"
-            :options="uiFontOptions"
-            @update:model-value="onUiFontChange"
-          />
-        </div>
+      <Separator />
 
-        <div class="grid-2">
-          <MdSelect
-            :model-value="theme.appIcon"
-            :label="t('settings.appIcon')"
-            :options="appIconOptions"
-            @update:model-value="onAppIconChange"
-          />
-
-          <div class="seed-row">
-            <MdSelect
-              class="seed-select"
-              :model-value="selectedSeedOptionValue"
-              :label="t('settings.seedColor')"
-              :options="seedColorOptions"
-              @update:model-value="onSeedChange"
-            />
-            <MdColorPicker
-              :model-value="theme.seed"
-              :label="t('settings.customSeed')"
-              @update:model-value="onSeedChange"
-            />
+      <div class="flex flex-col gap-4">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <span class="text-sm font-medium text-foreground">{{ t('settings.showNavLabels') }}</span>
+            <span class="text-xs text-muted-foreground">{{ t('settings.showNavLabelsHint') }}</span>
           </div>
+          <Switch :model-value="theme.showNavLabels" @update:model-value="onNavLabelsToggle" />
         </div>
 
-        <m3e-divider />
-
-        <div class="switches-stack">
-          <label class="switch-row">
-            <span class="switch-text">
-              <span class="md-body-large switch-title">{{ t('settings.amoledDark') }}</span>
-              <span class="md-body-small switch-desc">{{ t('settings.amoledHint') }}</span>
-            </span>
-            <m3e-switch
-              icons="selected"
-              :checked="theme.amoledDark"
-              @change="onAmoledToggle"
-            />
-          </label>
-
-          <label class="switch-row">
-            <span class="switch-text">
-              <span class="md-body-large switch-title">{{ t('settings.showNavLabels') }}</span>
-              <span class="md-body-small switch-desc">{{ t('settings.showNavLabelsHint') }}</span>
-            </span>
-            <m3e-switch
-              icons="selected"
-              :checked="theme.showNavLabels"
-              @change="onNavLabelsToggle"
-            />
-          </label>
-
-          <label class="switch-row">
-            <span class="switch-text">
-              <span class="md-body-large switch-title">{{ t('settings.showTitleSuffix') }}</span>
-              <span class="md-body-small switch-desc">{{ t('settings.showTitleSuffixHint') }}</span>
-            </span>
-            <m3e-switch
-              icons="selected"
-              :checked="theme.showTitleSuffix"
-              @change="onTitleSuffixToggle"
-            />
-          </label>
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <span class="text-sm font-medium text-foreground">{{ t('settings.showTitleSuffix') }}</span>
+            <span class="text-xs text-muted-foreground">{{ t('settings.showTitleSuffixHint') }}</span>
+          </div>
+          <Switch :model-value="theme.showTitleSuffix" @update:model-value="onTitleSuffixToggle" />
         </div>
       </div>
-    </m3e-card>
+    </Card>
 
-    <!-- Custom Server Fonts Management -->
-    <m3e-card v-if="auth.isAdmin || uploadedFonts.length" variant="filled" class="panel-card">
-      <div slot="content" class="card-body">
-        <div class="fonts-header">
-          <div>
-            <h3 class="md-title-medium fonts-title">{{ t('settings.customFonts') }}</h3>
-            <p class="md-body-small fonts-hint">{{ t('settings.fontHint') }}</p>
-          </div>
-          <template v-if="auth.isAdmin">
-            <m3e-button
-              variant="tonal"
-              size="small"
-              :disabled="uploadingFont"
-              @click="triggerFontUpload"
-            >
-              <LuUpload slot="icon" class="icon-sm" />
-              {{ uploadingFont ? t('common.loading') : t('settings.uploadFont') }}
-            </m3e-button>
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept="*/*"
-              class="hidden-file"
-              @change="onFontFileSelected"
-            />
-          </template>
+    <!-- Custom Fonts Card -->
+    <Card class="p-5 flex flex-col gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-sm font-semibold text-foreground">{{ t('settings.customFonts') }}</div>
+          <div class="text-xs text-muted-foreground mt-0.5">{{ t('settings.customFontsHint') }}</div>
         </div>
+        <Button variant="secondary" size="sm" :disabled="uploadingFont" @click="triggerFontUpload">
+          <LuUpload class="size-3.5" />
+          {{ uploadingFont ? t('common.loading') : t('settings.uploadFont') }}
+        </Button>
+        <input
+          ref="fileInputRef"
+          type="file"
+          accept=".ttf,.otf,.woff,.woff2"
+          class="hidden"
+          @change="onFontFileSelected"
+        />
+      </div>
 
-        <div v-if="uploadedFonts.length" class="fonts-list">
-          <div v-for="f in uploadedFonts" :key="f.id" class="font-item">
-            <div class="font-meta">
-              <div
-                class="md-body-medium font-name"
-                :style="{ fontFamily: resolveUiFontStack(`font:${f.id}`) ?? undefined }"
-              >
-                {{ f.name }}
-              </div>
-              <div class="md-label-small font-info">
-                {{ f.format.toUpperCase() }} · {{ Math.max(1, Math.round(f.size_bytes / 1024)) }} KB
-              </div>
+      <div v-if="uploadedFonts.length" class="flex flex-col gap-2">
+        <div
+          v-for="f in uploadedFonts"
+          :key="f.id"
+          class="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5"
+        >
+          <div class="min-w-0 flex-1">
+            <div
+              class="text-sm font-medium text-foreground truncate"
+              :style="{ fontFamily: resolveUiFontStack(`font:${f.id}`) ?? undefined }"
+            >
+              {{ f.name }}
             </div>
-            <m3e-icon-button
-              v-if="auth.isAdmin"
-              :title="t('common.delete')"
-              :aria-label="t('common.delete')"
-              @click="handleDeleteFont(f.id, f.name)"
-            >
-              <LuTrash2 class="icon-sm icon-danger" />
-            </m3e-icon-button>
+            <div class="flex items-center gap-1.5 mt-1">
+              <Badge variant="outline" class="text-[10px] px-1.5 py-0">
+                {{ f.format.toUpperCase() }}
+              </Badge>
+              <span class="text-xs text-muted-foreground">{{ formatBytes(f.size_bytes) }}</span>
+            </div>
           </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            :title="t('common.delete')"
+            :aria-label="t('common.delete')"
+            @click="handleDeleteFont(f.id, f.name)"
+          >
+            <LuTrash2 class="size-4 text-destructive" />
+          </Button>
         </div>
       </div>
-    </m3e-card>
+    </Card>
   </div>
 </template>
-
-<style scoped>
-.appearance-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.panel-card {
-  width: 100%;
-  --m3e-filled-card-container-color: var(--md-sys-color-surface-container-low);
-}
-
-.card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  padding: 0.5rem;
-}
-
-.grid-3 {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-
-@media (min-width: 600px) {
-  .grid-3 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1200px) {
-  .grid-3 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.grid-2 {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-  align-items: center;
-}
-
-@media (min-width: 1200px) {
-  .grid-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.seed-row {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-width: 0;
-}
-
-.seed-select {
-  flex: 1;
-  min-width: 0;
-}
-
-.switches-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.switch-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  cursor: pointer;
-  user-select: none;
-}
-
-.switch-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.switch-title {
-  color: var(--md-sys-color-on-surface);
-}
-
-.switch-desc {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.fonts-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.fonts-title {
-  color: var(--md-sys-color-on-surface);
-}
-
-.fonts-hint {
-  color: var(--md-sys-color-on-surface-variant);
-  margin-top: 0.125rem;
-}
-
-.hidden-file {
-  display: none;
-}
-
-.fonts-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.font-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.625rem 0.875rem;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface-container);
-}
-
-.font-meta {
-  min-width: 0;
-  flex: 1;
-}
-
-.font-name {
-  color: var(--md-sys-color-on-surface);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.font-info {
-  color: var(--md-sys-color-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.icon-sm {
-  width: 1rem;
-  height: 1rem;
-}
-
-.icon-danger {
-  color: var(--md-sys-color-error);
-}
-</style>

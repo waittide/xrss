@@ -14,29 +14,22 @@ import {
   uploadedFonts,
 } from '@/theme/customFonts'
 import {
-  applyMd3Theme,
-  DEFAULT_SEED_COLOR,
+  applyShadcnTheme,
+  DEFAULT_THEME_ACCENT,
   normalizeThemeMode,
-  resolveSeedColor,
+  resolveThemeAccent,
+  THEME_ACCENTS,
+  type ThemeAccentId,
   type ThemeMode,
-} from '@/theme/md3'
+} from '@/theme/shadcn'
 
-export const SEED_PRESETS = [
-  { name: '钴蓝', labelKey: 'settings.seedCobalt', hex: '#0b57d0' },
-  { name: '青黛', labelKey: 'settings.seedTeal', hex: '#006a6a' },
-  { name: '森绿', labelKey: 'settings.seedForest', hex: '#1b6d3f' },
-  { name: '紫韵', labelKey: 'settings.seedViolet', hex: '#6750a4' },
-  { name: '陶红', labelKey: 'settings.seedTerracotta', hex: '#a83c26' },
-  { name: '琥珀', labelKey: 'settings.seedAmber', hex: '#8f5400' },
-  { name: '玫红', labelKey: 'settings.seedRose', hex: '#9c3663' },
-] as const
+export { THEME_ACCENTS }
 
 const STORAGE_KEY = 'xrss.preferences'
 
 export interface StoredThemePrefs {
   theme_mode?: ThemeMode
   theme_seed?: string
-  amoled_dark?: boolean
   app_icon?: AppIconId
   ui_font?: string
   show_nav_labels?: boolean
@@ -82,8 +75,7 @@ function writeStored(patch: StoredThemePrefs): void {
 export const useThemeStore = defineStore('theme', () => {
   const initial = readStored()
   const mode = ref<ThemeMode>(normalizeThemeMode(initial.theme_mode))
-  const seed = ref<string>(resolveSeedColor(initial.theme_seed) ?? DEFAULT_SEED_COLOR)
-  const amoledDark = ref<boolean>(Boolean(initial.amoled_dark))
+  const accent = ref<ThemeAccentId>(resolveThemeAccent(initial.theme_seed))
   const appIcon = ref<AppIconId>(normalizeAppIcon(initial.app_icon))
   const uiFont = ref<string>(typeof initial.ui_font === 'string' ? initial.ui_font : '')
   const showNavLabels = ref<boolean>(initial.show_nav_labels !== false)
@@ -109,7 +101,7 @@ export const useThemeStore = defineStore('theme', () => {
   const appIconSrc = computed(() => appIconUrl(appIcon.value))
 
   function applyThemeNow(): void {
-    applyMd3Theme(resolveSeedColor(seed.value), isDark.value, amoledDark.value)
+    applyShadcnTheme(accent.value, isDark.value)
   }
 
   function applyUiFontNow(): void {
@@ -124,13 +116,12 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   watch(
-    [mode, seed, amoledDark, isDark],
+    [mode, accent, isDark],
     () => {
       applyThemeNow()
       writeStored({
         theme_mode: mode.value,
-        theme_seed: seed.value,
-        amoled_dark: amoledDark.value,
+        theme_seed: accent.value,
       })
     },
     { immediate: true },
@@ -172,10 +163,7 @@ export const useThemeStore = defineStore('theme', () => {
         mode.value = normalizeThemeMode(prefs.theme_mode)
       }
       if (prefs.theme_seed !== undefined) {
-        seed.value = resolveSeedColor(prefs.theme_seed) ?? DEFAULT_SEED_COLOR
-      }
-      if (typeof prefs.amoled_dark === 'boolean') {
-        amoledDark.value = prefs.amoled_dark
+        accent.value = resolveThemeAccent(prefs.theme_seed)
       }
       if (prefs.app_icon !== undefined) {
         appIcon.value = normalizeAppIcon(prefs.app_icon)
@@ -199,8 +187,7 @@ export const useThemeStore = defineStore('theme', () => {
           JSON.stringify({
             ...current,
             theme_mode: mode.value,
-            theme_seed: seed.value,
-            amoled_dark: amoledDark.value,
+            theme_seed: accent.value,
             app_icon: appIcon.value,
             ui_font: uiFont.value,
             show_nav_labels: showNavLabels.value,
@@ -220,12 +207,8 @@ export const useThemeStore = defineStore('theme', () => {
     mode.value = normalizeThemeMode(next)
   }
 
-  function setSeed(hex: string): void {
-    seed.value = resolveSeedColor(hex) ?? DEFAULT_SEED_COLOR
-  }
-
-  function setAmoledDark(enabled: boolean): void {
-    amoledDark.value = enabled
+  function setAccent(next: string): void {
+    accent.value = resolveThemeAccent(next) ?? DEFAULT_THEME_ACCENT
   }
 
   function setAppIcon(next: string, syncNative = true): void {
@@ -254,8 +237,8 @@ export const useThemeStore = defineStore('theme', () => {
 
   return {
     mode,
-    seed,
-    amoledDark,
+    accent,
+    seed: accent,
     appIcon,
     appIconSrc,
     uiFont,
@@ -264,8 +247,8 @@ export const useThemeStore = defineStore('theme', () => {
     isDark,
     hydratePreferences,
     setMode,
-    setSeed,
-    setAmoledDark,
+    setAccent,
+    setSeed: setAccent,
     setAppIcon,
     setUiFont,
     setShowNavLabels,

@@ -1,7 +1,7 @@
-/* RSS Article Prose Typography (MD3-harmonized) */
+/* RSS Article Prose Typography (shadcn-harmonized) */
 .xrss-prose,
 .rss-prose {
-  color: var(--md-sys-color-on-surface);
+  color: var(--foreground);
   font-size: var(--rss-font-size, 1rem);
   line-height: var(--rss-line-height, 1.75);
   max-width: 100%;
@@ -21,11 +21,12 @@
 .rss-prose h2,
 .rss-prose h3,
 .rss-prose h4 {
-  color: var(--md-sys-color-on-surface);
+  color: var(--foreground);
   font-weight: 600;
   line-height: 1.35;
   margin-top: 1.4em;
   margin-bottom: 0.5em;
+  letter-spacing: -0.015em;
 }
 .xrss-prose h1,
 .rss-prose h1 { font-size: 1.55em; }
@@ -37,15 +38,15 @@
 /* Strict underline styling only on real HTML <a href> text (never media-only links) */
 .xrss-prose a:not(.xrss-link-media),
 .rss-prose a:not(.xrss-link-media) {
-  color: var(--md-sys-color-primary);
+  color: var(--primary);
   font-weight: 500;
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent);
+  text-decoration-color: color-mix(in oklch, var(--primary) 50%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.22em;
-  padding: 0.05em 0.2em;
-  margin: 0 -0.12em;
-  border-radius: var(--radius-corner-xs);
+  padding: 0.05em 0.15em;
+  margin: 0 -0.1em;
+  border-radius: 4px;
   overflow-wrap: anywhere;
   word-break: break-word;
   transition: background-color 150ms ease, text-decoration-color 150ms ease;
@@ -54,8 +55,8 @@
 .xrss-prose a:not(.xrss-link-media):active,
 .rss-prose a:not(.xrss-link-media):hover,
 .rss-prose a:not(.xrss-link-media):active {
-  background: color-mix(in srgb, var(--md-sys-color-primary-container) 55%, transparent);
-  text-decoration-color: var(--md-sys-color-primary);
+  background: var(--accent);
+  text-decoration-color: var(--primary);
 }
 .xrss-prose a.xrss-link-media,
 .rss-prose a.xrss-link-media {
@@ -81,7 +82,7 @@
 .rss-prose figcaption {
   margin-top: 0.45rem;
   font-size: 0.85em;
-  color: var(--md-sys-color-on-surface-variant);
+  color: var(--muted-foreground);
   text-align: center;
 }
 .xrss-prose iframe,
@@ -96,17 +97,18 @@
 }
 .xrss-prose blockquote,
 .rss-prose blockquote {
-  border-left: 3px solid var(--md-sys-color-primary);
-  background: var(--md-sys-color-surface-container-low);
+  border-left: 3px solid var(--border);
+  background: color-mix(in oklch, var(--muted) 55%, transparent);
   padding: 0.75rem 1rem;
-  border-radius: 0 var(--radius-corner-md) var(--radius-corner-md) 0;
-  color: var(--md-sys-color-on-surface-variant);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  color: var(--muted-foreground);
 }
 .xrss-prose pre,
 .rss-prose pre {
-  background: var(--md-sys-color-surface-container-high);
+  background: var(--muted);
+  border: 1px solid var(--border);
   padding: 0.9rem 1rem;
-  border-radius: var(--radius-corner-md);
+  border-radius: var(--radius);
   max-width: 100%;
   overflow-x: auto;
   overflow-wrap: normal;
@@ -116,9 +118,9 @@
 }
 .xrss-prose code,
 .rss-prose code {
-  background: var(--md-sys-color-surface-container-high);
+  background: var(--muted);
   padding: 0.12rem 0.35rem;
-  border-radius: var(--radius-corner-xs);
+  border-radius: 4px;
   font-size: 0.9em;
   overflow-wrap: anywhere;
 }
@@ -146,7 +148,7 @@
 .xrss-prose hr,
 .rss-prose hr {
   border: 0;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
+  border-top: 1px solid var(--border);
   margin: 1.5rem 0;
 }
 
@@ -156,7 +158,7 @@
   font-weight: 700;
 }
 
-/* MD3 Reading Tables with isolated horizontal scrolling */
+/* Reading Tables with isolated horizontal scrolling (zero bottom scrollbar gutter) */
 .xrss-prose .xrss-table-wrap,
 .rss-prose .xrss-table-wrap {
   width: 100%;
@@ -166,9 +168,9 @@
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   margin: 1.25rem 0;
-  border-radius: var(--radius-corner-md);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
-  background: var(--md-sys-color-surface-container-lowest);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
 }
 .xrss-prose .xrss-table-wrap::-webkit-scrollbar,
 .rss-prose .xrss-table-wrap::-webkit-scrollbar {
@@ -192,11 +194,11 @@
 .rss-prose thead th,
 .xrss-prose tr:first-child > th,
 .rss-prose tr:first-child > th {
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface);
+  background: var(--muted);
+  color: var(--foreground);
   font-weight: 600;
   white-space: nowrap;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent);
+  border-bottom: 1px solid var(--border);
 }
 .xrss-prose th,
 .xrss-prose td,
@@ -205,7 +207,7 @@
   padding: 0.625rem 0.9rem;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent);
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 65%, transparent);
   overflow-wrap: break-word;
   word-break: normal;
 }
@@ -217,15 +219,15 @@
 .rss-prose td + td,
 .rss-prose th + td,
 .rss-prose td + th {
-  border-left: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
+  border-left: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
 }
 .xrss-prose tbody tr:nth-child(even) td,
 .rss-prose tbody tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--md-sys-color-surface-container-low) 70%, transparent);
+  background: color-mix(in oklch, var(--muted) 35%, transparent);
 }
 .xrss-prose tbody tr:hover td,
 .rss-prose tbody tr:hover td {
-  background: color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent);
+  background: color-mix(in oklch, var(--accent) 60%, transparent);
 }
 .xrss-prose tbody tr:last-child td,
 .xrss-prose tbody tr:last-child th,

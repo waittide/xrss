@@ -2,21 +2,37 @@ try {
   var p = JSON.parse(localStorage.getItem('xrss.preferences') || '{}')
   var m = p.theme_mode || 'system'
   var d = m === 'dark' || (m !== 'light' && matchMedia('(prefers-color-scheme:dark)').matches)
-  var cached = JSON.parse(localStorage.getItem('xrss.theme_color_cache') || '{}')
+  var root = document.documentElement
   if (d) {
-    document.documentElement.dataset.theme = 'dark'
-    if (p.amoled_dark) {
-      document.documentElement.dataset.amoled = 'true'
-    }
+    root.classList.add('dark')
+    root.dataset.theme = 'dark'
+    root.style.colorScheme = 'dark'
+  } else {
+    root.classList.remove('dark')
+    root.dataset.theme = 'light'
+    root.style.colorScheme = 'light'
   }
+  var accentMap = {
+    neutral: 'neutral',
+    blue: 'blue',
+    green: 'green',
+    violet: 'violet',
+    orange: 'orange',
+    rose: 'rose',
+    amber: 'amber',
+    '#0b57d0': 'blue',
+    '#006a6a': 'green',
+    '#1b6d3f': 'green',
+    '#6750a4': 'violet',
+    '#a83c26': 'orange',
+    '#8f5400': 'amber',
+    '#9c3663': 'rose',
+  }
+  var rawAccent = typeof p.theme_seed === 'string' ? p.theme_seed.trim().toLowerCase() : 'neutral'
+  root.dataset.accent = accentMap[rawAccent] || 'neutral'
   var mt = document.querySelector('meta[name="theme-color"]')
   if (mt) {
-    var color = d ? (p.amoled_dark ? '#000000' : cached.dark) : cached.light
-    if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
-      mt.content = color
-    } else if (d) {
-      mt.content = p.amoled_dark ? '#000000' : '#1d2023'
-    }
+    mt.content = d ? '#09090b' : '#ffffff'
   }
   if (p.app_icon && /^(cobalt|porcelain|obsidian|amber)$/.test(p.app_icon)) {
     var fl = document.querySelector('link[rel="icon"]')
