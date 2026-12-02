@@ -103,6 +103,7 @@ jobs:
   build-server-linux:
     name: Build Server (${{ matrix.name }})
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -182,6 +183,7 @@ jobs:
   build-server:
     name: Build Server (windows-x86_64)
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -239,6 +241,7 @@ jobs:
   build-docker:
     name: Build & Push Server Docker Image (amd64 + arm64)
     needs: build-server-linux
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -322,6 +325,7 @@ jobs:
   build-tauri-desktop-linux:
     name: Build Tauri Desktop (${{ matrix.name }})
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -433,6 +437,7 @@ jobs:
   build-tauri-desktop:
     name: Build Tauri Desktop (windows-x86_64)
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -559,9 +564,10 @@ jobs:
           path: dist-out/*
           if-no-files-found: error
 
-  build-macos:
-    name: Build macOS (Server + Desktop, aarch64 & x86_64)
+  build-apple:
+    name: Build Apple (macOS Server & Desktop + iOS IPA)
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -579,35 +585,32 @@ jobs:
           test -f web/dist-server/index.html
           test -f web/dist-client/client.html
 
-      - name: Install Rust toolchain (aarch64 + x86_64)
+      - name: Install Rust toolchain (macOS aarch64/x86_64 + iOS aarch64)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
 
-      - name: Restore Cargo cache (server + desktop)
+      - name: Restore Cargo cache (macOS + iOS)
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             . -> target
             apps/xrss-app -> target
-          key: macos-all
+          key: apple-all
 
-      - name: Setup macOS deployment target
-        shell: bash
-        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
-
-      - name: Restore cached cargo-tauri CLI
+      - name: Restore cached cargo-tauri and xcodegen
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/xrss-tauri-cli
-          key: cargo-tauri-${{ env.TAURI_CLI_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+          path: ~/.local/share/xrss-apple-tools
+          key: apple-tools-tauri-${{ env.TAURI_CLI_VERSION }}-xcodegen-${{ env.XCODEGEN_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install prebuilt cargo-tauri (macOS)
+      - name: Install prebuilt cargo-tauri and xcodegen (with cache)
         shell: bash
         run: |
           set -euo pipefail
-          cache_dir="$HOME/.local/share/xrss-tauri-cli"
+          cache_dir="$HOME/.local/share/xrss-apple-tools"
           mkdir -p "$cache_dir" "$HOME/.cargo/bin"
+
           if [ ! -x "$cache_dir/cargo-tauri" ]; then
             mkdir -p /tmp/tauri-cli
             url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/cargo-tauri-aarch64-apple-darwin.zip"
@@ -621,8 +624,30 @@ jobs:
           install -m 0755 "$cache_dir/cargo-tauri" "$HOME/.cargo/bin/cargo-tauri"
           cargo tauri --version
 
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            if [ ! -x "$cache_dir/xcodegen/bin/xcodegen" ]; then
+              mkdir -p /tmp/xcodegen "$cache_dir/xcodegen"
+              xg_url="https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+              if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors "$xg_url" -o /tmp/xcodegen/xcodegen.zip; then
+                unzip -qo /tmp/xcodegen/xcodegen.zip -d /tmp/xcodegen
+                xg_root="$(dirname "$(dirname "$(find /tmp/xcodegen -type f -name 'xcodegen' | head -n 1)")")"
+                cp -R "$xg_root"/. "$cache_dir/xcodegen/"
+              else
+                brew install xcodegen
+                xg_prefix="$(brew --prefix xcodegen)"
+                cp -R "$xg_prefix"/. "$cache_dir/xcodegen/"
+              fi
+              rm -rf /tmp/xcodegen
+            fi
+            echo "$cache_dir/xcodegen/bin" >> "$GITHUB_PATH"
+            export PATH="$cache_dir/xcodegen/bin:$PATH"
+          fi
+          xcodegen --version
+
       - name: Build & package xrss-server (macOS aarch64 + x86_64)
         shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
           set -euo pipefail
           mkdir -p dist-server-out
@@ -650,7 +675,7 @@ jobs:
           path: dist-server-out/*
           if-no-files-found: error
 
-      - name: Generate platform icons and configure CI build
+      - name: Generate platform icons and configure macOS desktop CI build
         working-directory: apps/xrss-app
         shell: bash
         run: |
@@ -673,6 +698,8 @@ jobs:
 
       - name: Build & collect Tauri Desktop DMGs (macOS aarch64 + x86_64)
         shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
           set -euo pipefail
           mkdir -p dist-tauri-out
@@ -695,9 +722,67 @@ jobs:
           path: dist-tauri-out/*
           if-no-files-found: error
 
+      - name: Setup iOS SDK and libclang
+        shell: bash
+        run: |
+          set -euo pipefail
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          XCODE_LIBCLANG="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          XCODE_CLANG="$(xcrun --find clang)"
+          {
+            echo "IPHONEOS_DEPLOYMENT_TARGET=15.0"
+            echo "LIBCLANG_PATH=${XCODE_LIBCLANG}"
+            echo "CLANG_PATH=${XCODE_CLANG}"
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios=--target=arm64-apple-ios15.0 -isysroot ${IOS_SDK}"
+          } >> "$GITHUB_ENV"
+
+      - name: Initialize iOS project and configure alternate icons
+        working-directory: apps/xrss-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          git checkout -- tauri.conf.json
+          python3 -c '
+          import json, pathlib
+          p = pathlib.Path("tauri.conf.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          data["build"]["beforeBuildCommand"] = ""
+          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          '
+          cargo tauri ios init --ci
+          cargo tauri icon icons/icon-ios.png --ios-color "#0B57D0"
+          python3 scripts/configure_ios.py
+
+      - name: Build unsigned iOS IPA (aarch64)
+        working-directory: apps/xrss-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo tauri ios build --ci --no-sign --target aarch64 2>&1 | tee tauri-ios.log || {
+            echo "::error::$(tail -n 30 tauri-ios.log | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }
+          ipa_file="$(find gen/apple/build -type f -name '*.ipa' | head -n 1 || true)"
+          if [ -z "$ipa_file" ]; then
+            echo "::error::Expected unsigned IPA under gen/apple/build not found"
+            find gen/apple/build -maxdepth 4 || true
+            exit 1
+          fi
+          mkdir -p ../../dist-ios-out
+          cp "$ipa_file" ../../dist-ios-out/xrss-app-ios-aarch64-unsigned.ipa
+          ls -lh ../../dist-ios-out/xrss-app-ios-aarch64-unsigned.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-ios-aarch64
+          path: dist-ios-out/*
+          if-no-files-found: error
+
   build-tauri-android:
     name: Build Tauri Android (aarch64 APK)
     needs: build-web
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -854,137 +939,6 @@ jobs:
           path: dist-out/*
           if-no-files-found: error
 
-  build-tauri-ios:
-    name: Build Tauri iOS (aarch64 IPA)
-    needs: build-web
-    runs-on: macos-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download built web bundles
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web
-
-      - name: Verify embedded client frontend assets
-        shell: bash
-        run: test -f web/dist-client/client.html
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-
-      - name: Restore Cargo cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "apps/xrss-app -> target"
-          key: tauri-ios-aarch64
-
-      - name: Restore cached cargo-tauri and xcodegen
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/xrss-ios-tools
-          key: ios-tools-tauri-${{ env.TAURI_CLI_VERSION }}-xcodegen-${{ env.XCODEGEN_VERSION }}-${{ runner.arch }}
-
-      - name: Install prebuilt cargo-tauri and xcodegen (with cache)
-        shell: bash
-        run: |
-          set -euo pipefail
-          cache_dir="$HOME/.local/share/xrss-ios-tools"
-          mkdir -p "$cache_dir" "$HOME/.cargo/bin"
-
-          if [ ! -x "$cache_dir/cargo-tauri" ]; then
-            mkdir -p /tmp/tauri-cli
-            url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/cargo-tauri-aarch64-apple-darwin.zip"
-            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors "$url" -o /tmp/tauri-cli/cargo-tauri.zip
-            unzip -qo /tmp/tauri-cli/cargo-tauri.zip -d /tmp/tauri-cli
-            bin_path="$(find /tmp/tauri-cli -type f -name 'cargo-tauri' | head -n 1)"
-            test -n "$bin_path"
-            install -m 0755 "$bin_path" "$cache_dir/cargo-tauri"
-            rm -rf /tmp/tauri-cli
-          fi
-          install -m 0755 "$cache_dir/cargo-tauri" "$HOME/.cargo/bin/cargo-tauri"
-          cargo tauri --version
-
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            if [ ! -x "$cache_dir/xcodegen/bin/xcodegen" ]; then
-              mkdir -p /tmp/xcodegen "$cache_dir/xcodegen"
-              xg_url="https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
-              if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors "$xg_url" -o /tmp/xcodegen/xcodegen.zip; then
-                unzip -qo /tmp/xcodegen/xcodegen.zip -d /tmp/xcodegen
-                xg_root="$(dirname "$(dirname "$(find /tmp/xcodegen -type f -name 'xcodegen' | head -n 1)")")"
-                cp -R "$xg_root"/. "$cache_dir/xcodegen/"
-              else
-                brew install xcodegen
-                xg_prefix="$(brew --prefix xcodegen)"
-                cp -R "$xg_prefix"/. "$cache_dir/xcodegen/"
-              fi
-              rm -rf /tmp/xcodegen
-            fi
-            echo "$cache_dir/xcodegen/bin" >> "$GITHUB_PATH"
-            export PATH="$cache_dir/xcodegen/bin:$PATH"
-          fi
-          xcodegen --version
-
-      - name: Setup iOS SDK and libclang
-        shell: bash
-        run: |
-          set -euo pipefail
-          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-          XCODE_LIBCLANG="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-          XCODE_CLANG="$(xcrun --find clang)"
-          {
-            echo "IPHONEOS_DEPLOYMENT_TARGET=15.0"
-            echo "LIBCLANG_PATH=${XCODE_LIBCLANG}"
-            echo "CLANG_PATH=${XCODE_CLANG}"
-            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios=--target=arm64-apple-ios15.0 -isysroot ${IOS_SDK}"
-          } >> "$GITHUB_ENV"
-
-      - name: Initialize iOS project and configure alternate icons
-        working-directory: apps/xrss-app
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -c '
-          import json, pathlib
-          p = pathlib.Path("tauri.conf.json")
-          data = json.loads(p.read_text(encoding="utf-8"))
-          data["build"]["beforeBuildCommand"] = ""
-          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-          '
-          cargo tauri ios init --ci
-          cargo tauri icon icons/icon-ios.png --ios-color "#0B57D0"
-          python3 scripts/configure_ios.py
-
-      - name: Build unsigned iOS IPA (aarch64)
-        working-directory: apps/xrss-app
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo tauri ios build --ci --no-sign --target aarch64 2>&1 | tee tauri-ios.log || {
-            echo "::error::$(tail -n 30 tauri-ios.log | tr '\n' ' ' | cut -c1-1500)"
-            exit 1
-          }
-          ipa_file="$(find gen/apple/build -type f -name '*.ipa' | head -n 1 || true)"
-          if [ -z "$ipa_file" ]; then
-            echo "::error::Expected unsigned IPA under gen/apple/build not found"
-            find gen/apple/build -maxdepth 4 || true
-            exit 1
-          fi
-          mkdir -p ../../dist-out
-          cp "$ipa_file" ../../dist-out/xrss-app-ios-aarch64-unsigned.ipa
-          ls -lh ../../dist-out/xrss-app-ios-aarch64-unsigned.ipa
-
-      - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: tauri-ios-aarch64
-          path: dist-out/*
-          if-no-files-found: error
-
   release:
     name: Publish GitHub Release
     permissions:
@@ -996,9 +950,8 @@ jobs:
       - build-docker
       - build-tauri-desktop-linux
       - build-tauri-desktop
-      - build-macos
+      - build-apple
       - build-tauri-android
-      - build-tauri-ios
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
