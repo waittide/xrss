@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuCheckCheck, LuCircleDot, LuPlus, LuSettings, LuStar } from 'vue-icons-plus/lu'
-import { MdBadge, MdIconButton } from '@/components/ui'
 import { useThemeStore } from '@/stores/theme'
 import { useClientStore, type FlowFilter } from '../stores/client'
 
@@ -40,76 +39,125 @@ const filterItems = computed(() => [
     badge: 0,
   },
 ])
+
+function formatBadge(count: number): string {
+  return count > 99 ? '99+' : String(count)
+}
 </script>
 
 <template>
-  <aside
-    class="hidden md:flex flex-col items-center w-[calc(5rem+var(--safe-area-left))] shrink-0 bg-surface-container border-r border-outline-variant/25 pt-[calc(0.75rem+var(--safe-area-top))] pb-[calc(0.75rem+var(--safe-area-bottom))] pl-[calc(0.5rem+var(--safe-area-left))] pr-2 gap-1.5 select-none"
-    aria-label="Primary navigation"
-  >
-    <!-- Top Actions: Settings & Add Subscription -->
-    <div class="flex flex-col items-center gap-1 w-full pb-2 mb-1 border-b border-outline-variant/40">
-      <MdIconButton
-        :title="t('nav.settings')"
-        :active="Boolean(settingsOpen)"
-        @click="emit('toggleSettings')"
-      >
-        <LuSettings class="size-5" />
-      </MdIconButton>
-      <MdIconButton
-        v-if="client.activeAccount?.kind !== 'fever'"
-        :title="t('feeds.addFeed')"
-        @click="emit('openSubscribe')"
-      >
-        <LuPlus class="size-5" />
-      </MdIconButton>
-    </div>
+  <aside class="desktop-rail" aria-label="Primary navigation">
+    <m3e-nav-rail mode="compact" class="rail-inner">
+      <div class="rail-top-actions">
+        <m3e-icon-button
+          :title="t('nav.settings')"
+          :aria-label="t('nav.settings')"
+          :variant="settingsOpen ? 'tonal' : 'standard'"
+          @click="emit('toggleSettings')"
+        >
+          <LuSettings class="rail-icon" />
+        </m3e-icon-button>
 
-    <!-- Primary Filters: Starred / Unread / Read -->
-    <nav class="flex flex-col items-center gap-2 w-full flex-1">
-      <button
+        <m3e-fab
+          v-if="client.activeAccount?.kind !== 'fever'"
+          size="small"
+          variant="primary-container"
+          :title="t('feeds.addFeed')"
+          :aria-label="t('feeds.addFeed')"
+          @click="emit('openSubscribe')"
+        >
+          <LuPlus class="rail-icon" />
+        </m3e-fab>
+      </div>
+
+      <m3e-divider class="rail-divider" />
+
+      <m3e-nav-item
         v-for="item in filterItems"
         :key="item.id"
-        type="button"
         :title="item.label"
         :aria-label="item.label"
-        :aria-current="!settingsOpen && client.filter === item.id ? 'page' : undefined"
-        class="flex flex-col items-center justify-center gap-1 w-full cursor-pointer group py-0.5"
-        :class="
-          !settingsOpen && client.filter === item.id
-            ? 'text-on-surface'
-            : 'text-on-surface-variant hover:text-on-surface'
-        "
+        :selected="!settingsOpen && client.filter === item.id"
+        class="rail-nav-item"
         @click="emit('selectFilter', item.id)"
       >
-        <span
-          class="relative inline-flex items-center justify-center w-14 h-8 rounded-corner-full transition-colors duration-150"
-          :class="
-            !settingsOpen && client.filter === item.id
-              ? 'bg-secondary-container text-on-secondary-container'
-              : 'group-hover:bg-on-surface/8'
-          "
-        >
+        <span slot="icon" class="icon-wrap">
           <component
             :is="item.icon"
-            class="size-5"
-            :class="item.id === 'starred' && !settingsOpen && client.filter === 'starred' ? 'fill-current' : ''"
+            class="rail-icon"
+            :class="{ 'is-filled': item.id === 'starred' && !settingsOpen && client.filter === 'starred' }"
           />
-          <MdBadge
-            v-if="item.badge > 0"
-            :count="item.badge"
-            tone="primary"
-            class="absolute -top-1 right-0.5"
-          />
+          <m3e-badge v-if="item.badge > 0" size="large" class="rail-badge">
+            {{ formatBadge(item.badge) }}
+          </m3e-badge>
         </span>
-        <span
-          v-if="theme.showNavLabels"
-          class="text-label-small truncate max-w-full px-0.5"
-          :class="!settingsOpen && client.filter === item.id ? 'font-semibold' : 'font-normal'"
-        >
-          {{ item.label }}
-        </span>
-      </button>
-    </nav>
+        <template v-if="theme.showNavLabels">{{ item.label }}</template>
+      </m3e-nav-item>
+    </m3e-nav-rail>
   </aside>
 </template>
+
+<style scoped>
+.desktop-rail {
+  display: none;
+  flex-shrink: 0;
+  background: var(--md-sys-color-surface-container);
+  border-right: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
+  padding-top: var(--safe-area-top);
+  padding-bottom: var(--safe-area-bottom);
+  padding-left: var(--safe-area-left);
+  user-select: none;
+}
+
+@media (min-width: 840px) {
+  .desktop-rail {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+.rail-inner {
+  height: 100%;
+  width: 5rem;
+  --m3e-nav-rail-container-color: transparent;
+  --m3e-nav-rail-compact-width: 5rem;
+}
+
+.rail-top-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.rail-divider {
+  width: 2.5rem;
+  margin-block: 0.25rem 0.5rem;
+}
+
+.rail-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.rail-icon.is-filled {
+  fill: currentColor;
+}
+
+.icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rail-badge {
+  position: absolute;
+  top: -0.45rem;
+  right: -0.75rem;
+  --m3e-badge-container-color: var(--md-sys-color-primary);
+  --m3e-badge-text-color: var(--md-sys-color-on-primary);
+}
+</style>

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { MdButton, MdDialog, MdSelect, MdSwitch, MdTextField } from '@/components/ui'
+import { MdSelect, MdTextField } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type AccountKind } from '../api'
 import { useClientStore } from '../stores/client'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
 }>()
 
@@ -102,11 +102,26 @@ async function handleSave(): Promise<void> {
     saving.value = false
   }
 }
+
+function onInsecureChange(ev: Event): void {
+  allowInsecure.value = Boolean((ev.target as { checked?: boolean }).checked)
+}
+
+function onClosed(): void {
+  if (props.open) emit('close')
+}
 </script>
 
 <template>
-  <MdDialog :open="open" title="添加同步账户" @close="emit('close')">
-    <div class="flex flex-col gap-3.5">
+  <m3e-dialog
+    class="account-modal"
+    dismissible
+    :open="open"
+    @closed="onClosed"
+  >
+    <span slot="header">添加同步账户</span>
+
+    <div class="form-stack">
       <MdSelect
         :model-value="kind"
         label="账户类型"
@@ -121,6 +136,7 @@ async function handleSave(): Promise<void> {
         :error="nameError"
         helper="名称不可与已有账户重复"
       />
+
       <MdTextField
         v-model="baseUrl"
         label="服务器地址"
@@ -134,31 +150,87 @@ async function handleSave(): Promise<void> {
         placeholder="留空则使用用户名和密码"
       />
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="cred-grid">
         <MdTextField v-model="username" label="用户名" />
         <MdTextField v-model="password" type="password" label="密码" />
       </div>
 
-      <MdSwitch
-        v-model="allowInsecure"
-        label="允许自签名证书"
-      />
+      <label class="switch-row">
+        <span class="md-body-large switch-label">允许自签名证书</span>
+        <m3e-switch
+          icons="selected"
+          :checked="allowInsecure"
+          @change="onInsecureChange"
+        />
+      </label>
 
-      <p v-if="testResult" class="text-body-small text-primary px-1">{{ testResult }}</p>
+      <p v-if="testResult" class="md-body-small test-result">{{ testResult }}</p>
     </div>
 
-    <template #actions>
-      <MdButton variant="outlined" :loading="testing" @click="handleTest">
-        测试连接
-      </MdButton>
-      <MdButton variant="text" @click="emit('close')">取消</MdButton>
-      <MdButton
-        :loading="saving"
-        :disabled="!baseUrl.trim() || Boolean(nameError)"
+    <div slot="actions" class="dialog-actions">
+      <m3e-button variant="outlined" :disabled="testing" @click="handleTest">
+        {{ testing ? '测试中...' : '测试连接' }}
+      </m3e-button>
+      <m3e-button variant="text" @click="emit('close')">取消</m3e-button>
+      <m3e-button
+        variant="filled"
+        :disabled="saving || !baseUrl.trim() || Boolean(nameError)"
         @click="handleSave"
       >
-        保存并切换
-      </MdButton>
-    </template>
-  </MdDialog>
+        {{ saving ? '保存中...' : '保存并切换' }}
+      </m3e-button>
+    </div>
+  </m3e-dialog>
 </template>
+
+<style scoped>
+.account-modal {
+  --m3e-dialog-max-width: 34rem;
+  --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
+}
+
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.cred-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 600px) {
+  .cred-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.25rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch-label {
+  color: var(--md-sys-color-on-surface);
+}
+
+.test-result {
+  color: var(--md-sys-color-primary);
+  padding-inline: 0.25rem;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+</style>

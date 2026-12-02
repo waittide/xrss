@@ -9,7 +9,7 @@ import {
   LuRss,
   LuUsers,
 } from 'vue-icons-plus/lu'
-import { MdButton, MdDialog, MdTextField } from '@/components/ui'
+import { MdTextField } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import type { AccountKind, PublicAccountDto } from '../api'
 import { useClientStore } from '../stores/client'
@@ -95,20 +95,28 @@ function handleAdd(): void {
   emit('close')
   emit('addAccount')
 }
+
+function onClosed(): void {
+  if (props.open) emit('close')
+}
 </script>
 
 <template>
-  <MdDialog :open="open" max-width="max-w-sm" @close="emit('close')">
-    <div class="flex flex-col items-center gap-4 pt-1">
-      <div class="flex flex-col items-center gap-2 text-center">
-        <LuUsers class="size-6 text-secondary" />
-        <h3 class="text-headline-small font-normal text-on-surface">
+  <m3e-dialog
+    class="accounts-dialog"
+    dismissible
+    :open="open"
+    @closed="onClosed"
+  >
+    <div class="dialog-body">
+      <div class="dialog-header">
+        <LuUsers class="header-icon" />
+        <h3 class="md-headline-small header-title">
           {{ renaming ? '自定义账户名称' : '账户' }}
         </h3>
       </div>
 
-      <!-- Inline Rename View -->
-      <div v-if="renaming" class="w-full flex flex-col gap-3">
+      <div v-if="renaming" class="rename-form">
         <MdTextField
           v-model="renameInput"
           label="账户名称"
@@ -117,76 +125,176 @@ function handleAdd(): void {
         />
       </div>
 
-      <!-- ReadYou-style Circular Account Grid -->
-      <div v-else class="w-full flex flex-wrap items-start justify-center gap-2.5 pt-1">
+      <div v-else class="accounts-grid">
         <button
           v-for="acc in client.accounts"
           :key="acc.id"
           type="button"
-          class="flex flex-col items-center gap-1.5 p-2 rounded-corner-md hover:bg-on-surface/6 transition-colors cursor-pointer w-18"
+          class="account-tile"
           @click="handleSelectAccount(acc)"
         >
           <span
-            class="size-13 rounded-corner-full flex items-center justify-center transition-colors"
-            :class="
-              acc.id === client.activeAccountId
-                ? 'bg-primary-container text-on-primary-container shadow-elevation-1'
-                : 'bg-surface-container-highest text-on-surface-variant'
-            "
+            class="account-circle"
+            :class="{ 'is-active': acc.id === client.activeAccountId }"
           >
-            <component :is="accountIcon(acc.kind)" class="size-6" />
+            <component :is="accountIcon(acc.kind)" class="tile-icon" />
           </span>
           <span
-            class="text-label-small text-center truncate w-full"
-            :class="
-              acc.id === client.activeAccountId
-                ? 'text-on-surface font-semibold'
-                : 'text-on-surface-variant'
-            "
+            class="md-label-small account-name"
+            :class="{ 'is-active': acc.id === client.activeAccountId }"
           >
             {{ acc.name }}
           </span>
         </button>
 
-        <button
-          type="button"
-          class="flex flex-col items-center gap-1.5 p-2 rounded-corner-md hover:bg-on-surface/6 transition-colors cursor-pointer w-18"
-          @click="handleAdd"
-        >
-          <span
-            class="size-13 rounded-corner-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center"
-          >
-            <LuPlus class="size-6" />
+        <button type="button" class="account-tile" @click="handleAdd">
+          <span class="account-circle">
+            <LuPlus class="tile-icon" />
           </span>
-          <span class="text-label-small text-on-surface-variant text-center truncate w-full">
-            添加
-          </span>
+          <span class="md-label-small account-name">添加</span>
         </button>
       </div>
     </div>
 
-    <template #actions>
+    <div slot="actions" class="dialog-actions">
       <template v-if="renaming">
-        <MdButton variant="text" @click="renaming = false">返回</MdButton>
-        <MdButton
-          :loading="savingRename"
-          :disabled="Boolean(renameError)"
+        <m3e-button variant="text" @click="renaming = false">返回</m3e-button>
+        <m3e-button
+          variant="filled"
+          :disabled="savingRename || Boolean(renameError)"
           @click="handleSaveRename"
         >
           保存
-        </MdButton>
+        </m3e-button>
       </template>
       <template v-else>
-        <MdButton
+        <m3e-button
           v-if="client.activeAccount"
           variant="text"
           @click="startRename"
         >
-          <LuPencil class="size-4" />
-          <span>重命名</span>
-        </MdButton>
-        <MdButton variant="text" @click="emit('close')">关闭</MdButton>
+          <LuPencil slot="icon" class="action-icon" />
+          重命名
+        </m3e-button>
+        <m3e-button variant="text" @click="emit('close')">关闭</m3e-button>
       </template>
-    </template>
-  </MdDialog>
+    </div>
+  </m3e-dialog>
 </template>
+
+<style scoped>
+.accounts-dialog {
+  --m3e-dialog-max-width: 24rem;
+  --m3e-dialog-min-width: min(20rem, calc(100vw - 2rem));
+}
+
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding-top: 0.25rem;
+}
+
+.dialog-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.header-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--md-sys-color-secondary);
+}
+
+.header-title {
+  color: var(--md-sys-color-on-surface);
+}
+
+.rename-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.accounts-grid {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.625rem;
+  padding-top: 0.25rem;
+}
+
+.account-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  width: 4.5rem;
+  padding: 0.5rem;
+  border: none;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.account-tile:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+}
+
+.account-circle {
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.account-circle.is-active {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  box-shadow: var(--md-sys-elevation-1);
+}
+
+.tile-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.account-name {
+  width: 100%;
+  text-align: center;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-name.is-active {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
+}
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.action-icon {
+  width: 1rem;
+  height: 1rem;
+}
+</style>

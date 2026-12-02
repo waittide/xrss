@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { LuCheckCheck, LuFileText, LuFolder, LuPencil, LuTrash2 } from 'vue-icons-plus/lu'
-import { MdBottomSheet, MdButton, MdDialog, MdTextField } from '@/components/ui'
+import { MdTextField } from '@/components/ui'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type ClientCategoryDto } from '../api'
@@ -20,7 +20,6 @@ const client = useClientStore()
 const confirm = useConfirmStore()
 const snackbar = useSnackbarStore()
 
-// Always reflect the freshest category state from sidebar.
 const liveCategory = computed<ClientCategoryDto | null>(() => {
   if (!props.category) return null
   return client.sidebar.categories.find((c) => c.id === props.category!.id) ?? props.category
@@ -47,8 +46,8 @@ const canEditCrawler = computed(
 )
 const canDelete = computed(() => isEditable.value && client.sidebar.categories.length > 1)
 
-function handleSheetClose(): void {
-  if (renameDialogOpen.value) return
+function handleSheetClosed(): void {
+  if (renameDialogOpen.value || !liveCategory.value) return
   emit('close')
 }
 
@@ -182,122 +181,245 @@ async function handleDelete(): Promise<void> {
 </script>
 
 <template>
-  <MdBottomSheet :open="Boolean(liveCategory)" @close="handleSheetClose">
-    <div v-if="liveCategory" class="flex flex-col pt-2 sm:pt-6">
-      <!-- ReadYou Centered Group Identity Header -->
-      <div class="flex flex-col items-center text-center">
-        <span
-          class="size-10 rounded-corner-md bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0"
-        >
-          <LuFolder class="size-5" />
+  <m3e-bottom-sheet
+    class="option-sheet"
+    modal
+    handle
+    hideable
+    :open="Boolean(liveCategory)"
+    @closed="handleSheetClosed"
+  >
+    <div v-if="liveCategory" class="sheet-content">
+      <div class="identity-header">
+        <span class="group-avatar">
+          <LuFolder class="folder-icon" />
         </span>
 
         <button
           type="button"
-          class="mt-3 max-w-full inline-flex items-center justify-center gap-1.5 px-2 py-0.5 rounded-corner-sm transition-opacity"
-          :class="isEditable ? 'cursor-pointer hover:opacity-75' : 'cursor-default'"
+          class="title-btn"
+          :class="{ 'is-editable': isEditable }"
           :title="isEditable ? '点击重命名' : undefined"
           @click="openRenameDialog"
         >
-          <h2 class="text-headline-small font-normal text-on-surface truncate">
-            {{ liveCategory.title }}
-          </h2>
-          <LuPencil v-if="isEditable" class="size-3.5 text-on-surface-variant/70 shrink-0" />
+          <h2 class="md-headline-small title-text">{{ liveCategory.title }}</h2>
+          <LuPencil v-if="isEditable" class="edit-icon" />
         </button>
 
-        <p class="mt-1.5 text-body-medium text-on-surface-variant/75">
+        <p class="group-meta md-body-medium">
           {{ feedsInGroup.length || feedCount }} 个订阅源 · {{ liveCategory.unread_count }} 篇未读
         </p>
       </div>
 
-      <!-- ReadYou Section 1: Preset Actions -->
-      <div class="mt-6 flex flex-col gap-2.5">
-        <div class="text-label-large font-medium text-primary">预设</div>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
+      <div class="sheet-section">
+        <div class="md-label-large section-title">预设</div>
+        <div class="action-chips">
+          <m3e-button
+            variant="tonal"
+            size="small"
             :disabled="busyAction !== null"
-            class="inline-flex items-center gap-2 h-9 px-4 rounded-corner-full bg-surface-container-highest text-on-surface hover:bg-secondary-container/70 text-label-large font-medium transition-colors cursor-pointer disabled:opacity-60"
             @click="handleMarkRead"
           >
-            <LuCheckCheck class="size-4 shrink-0" />
-            <span>全部标为已读</span>
-          </button>
+            <LuCheckCheck slot="icon" class="chip-icon" />
+            全部标为已读
+          </m3e-button>
 
-          <button
+          <m3e-filter-chip
             v-if="canEditCrawler && feedsInGroup.length > 0"
-            type="button"
+            :selected="feedsInGroup.every((f) => f.crawler)"
             :disabled="busyAction !== null"
-            class="inline-flex items-center gap-2 h-9 px-4 rounded-corner-full text-label-large font-medium transition-colors cursor-pointer disabled:opacity-60"
-            :class="
-              feedsInGroup.every((f) => f.crawler)
-                ? 'bg-primary-container text-on-primary-container'
-                : 'bg-surface-container-highest text-on-surface hover:bg-secondary-container/70'
-            "
             @click="handleAllParseFullContent"
           >
-            <LuFileText class="size-4 shrink-0" />
-            <span>解析全文</span>
-          </button>
+            <LuFileText slot="icon" class="chip-icon" />
+            解析全文
+          </m3e-filter-chip>
 
-          <button
+          <m3e-button
             v-if="canDelete"
-            type="button"
+            variant="tonal"
+            size="small"
+            class="danger-btn"
             :disabled="busyAction !== null"
-            class="inline-flex items-center gap-2 h-9 px-4 rounded-corner-full bg-surface-container-highest text-error hover:bg-error-container hover:text-on-error-container text-label-large font-medium transition-colors cursor-pointer disabled:opacity-60"
             @click="handleDelete"
           >
-            <LuTrash2 class="size-4 shrink-0" />
-            <span>删除分组</span>
-          </button>
+            <LuTrash2 slot="icon" class="chip-icon" />
+            删除分组
+          </m3e-button>
         </div>
       </div>
 
-      <!-- ReadYou Section 2: Move All Feeds to Another Group -->
       <div
         v-if="isEditable && otherCategories.length > 0 && feedsInGroup.length > 0"
-        class="mt-6 flex flex-col gap-2.5 pb-1"
+        class="sheet-section"
       >
-        <div class="text-label-large font-medium text-primary">移动到分组</div>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <button
+        <div class="md-label-large section-title">移动到分组</div>
+        <div class="action-chips">
+          <m3e-assist-chip
             v-for="cat in otherCategories"
             :key="cat.id"
-            type="button"
             :disabled="busyAction !== null"
-            class="inline-flex items-center gap-1.5 h-9 px-4 rounded-corner-full bg-surface-container-highest text-on-surface hover:bg-secondary-container/70 text-label-large font-medium transition-colors cursor-pointer disabled:opacity-60"
             @click="handleMoveAllToGroup(cat)"
           >
-            <span>{{ cat.title }}</span>
-          </button>
+            {{ cat.title }}
+          </m3e-assist-chip>
         </div>
       </div>
 
-      <p
-        v-if="!isEditable"
-        class="mt-6 text-body-small text-on-surface-variant bg-surface-container rounded-corner-lg px-4 py-3 text-center"
-      >
+      <p v-if="!isEditable" class="readonly-hint md-body-small">
         当前 Fever 协议账户仅支持阅读与同步，不支持编辑分组。
       </p>
     </div>
-  </MdBottomSheet>
+  </m3e-bottom-sheet>
 
-  <!-- Rename Group Dialog -->
-  <MdDialog :open="renameDialogOpen" title="重命名分组" max-width="max-w-sm" @close="renameDialogOpen = false">
+  <m3e-dialog
+    class="sub-dialog"
+    dismissible
+    :open="renameDialogOpen"
+    @closed="renameDialogOpen = false"
+  >
+    <span slot="header">重命名分组</span>
     <MdTextField
       v-model="renameValue"
       label="分组名称"
       @keydown.enter.prevent="handleConfirmRename"
     />
-    <template #actions>
-      <MdButton variant="text" @click="renameDialogOpen = false">取消</MdButton>
-      <MdButton
-        :loading="busyAction === 'rename'"
-        :disabled="!renameValue.trim()"
+    <div slot="actions" class="dialog-actions">
+      <m3e-button variant="text" @click="renameDialogOpen = false">取消</m3e-button>
+      <m3e-button
+        variant="filled"
+        :disabled="!renameValue.trim() || busyAction === 'rename'"
         @click="handleConfirmRename"
       >
         保存
-      </MdButton>
-    </template>
-  </MdDialog>
+      </m3e-button>
+    </div>
+  </m3e-dialog>
 </template>
+
+<style scoped>
+.option-sheet {
+  --m3e-bottom-sheet-padding-inline: 1.5rem;
+  --m3e-bottom-sheet-padding-block: 0.75rem;
+}
+
+.sheet-content {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0.5rem;
+  padding-bottom: max(1.25rem, var(--safe-area-bottom));
+}
+
+.identity-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.group-avatar {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.folder-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.title-btn {
+  margin-top: 0.75rem;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border: none;
+  background: transparent;
+  border-radius: var(--md-sys-shape-corner-small);
+  cursor: default;
+}
+
+.title-btn.is-editable {
+  cursor: pointer;
+}
+
+.title-btn.is-editable:hover {
+  opacity: 0.78;
+}
+
+.title-text {
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edit-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--md-sys-color-on-surface-variant);
+  flex-shrink: 0;
+}
+
+.group-meta {
+  margin-top: 0.375rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.sheet-section {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.section-title {
+  color: var(--md-sys-color-primary);
+}
+
+.action-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chip-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.danger-btn {
+  --m3e-tonal-button-container-color: var(--md-sys-color-error-container);
+  --m3e-tonal-button-label-text-color: var(--md-sys-color-on-error-container);
+}
+
+.readonly-hint {
+  margin-top: 1.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+
+.sub-dialog {
+  --m3e-dialog-max-width: 24rem;
+  --m3e-dialog-min-width: min(20rem, calc(100vw - 2rem));
+}
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+</style>

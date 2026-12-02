@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { LuRefreshCw } from 'vue-icons-plus/lu'
-
 defineProps<{
   pullDistance: number
   progress: number
@@ -10,13 +8,10 @@ defineProps<{
 </script>
 
 <template>
-  <div
-    class="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-center overflow-visible"
-    aria-live="polite"
-  >
+  <div class="pull-indicator-wrap" aria-live="polite">
     <div
       v-if="refreshing || pullDistance > 6"
-      class="flex items-center gap-2 h-10 px-3 rounded-corner-full bg-surface-container-high text-primary shadow-elevation-2 border border-outline-variant/30 transition-transform duration-150"
+      class="pull-pill"
       :style="{
         transform: refreshing
           ? 'translateY(12px) scale(1)'
@@ -24,14 +19,49 @@ defineProps<{
         opacity: refreshing ? 1 : Math.min(1, progress * 1.25),
       }"
     >
-      <LuRefreshCw
-        class="size-4.5 transition-transform"
-        :class="refreshing ? 'animate-spin' : ''"
-        :style="!refreshing ? { transform: `rotate(${Math.round(progress * 270)}deg)` } : undefined"
+      <m3e-loading-indicator
+        variant="uncontained"
+        class="pull-spinner"
+        :pull-progress="refreshing ? null : Math.min(1, progress)"
       />
-      <span class="text-label-medium font-medium pr-0.5">
+      <span class="md-label-medium pull-label">
         {{ refreshing ? '正在刷新' : ready ? '松开刷新' : '下拉刷新' }}
       </span>
     </div>
   </div>
 </template>
+
+<style scoped>
+.pull-indicator-wrap {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  overflow: visible;
+}
+
+.pull-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding: 0 0.875rem 0 0.5rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-primary);
+  box-shadow: var(--md-sys-elevation-2);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent);
+  transition: transform 150ms var(--md-sys-motion-easing-standard);
+}
+
+.pull-spinner {
+  --m3e-loading-indicator-size: 1.5rem;
+}
+
+.pull-label {
+  font-weight: 500;
+}
+</style>
