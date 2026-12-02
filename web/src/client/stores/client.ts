@@ -14,6 +14,9 @@ import {
 import type { CustomFontDto } from '@/types/api'
 import {
   clientApi,
+  type CachedEntryPageDto,
+  type ClientAccountCacheDto,
+  type ClientBootstrapDto,
   type ClientEntryDto,
   type ClientSidebarDto,
   type PublicAccountDto,
@@ -311,9 +314,11 @@ export const useClientStore = defineStore('xrss-client', () => {
   const entriesCache = loadEntriesCacheMap()
 
   const initialSidebar = sidebarCache.get(activeAccountId.value) ?? emptySidebar()
+  const initialScopeKey = `${activeAccountId.value}|unread|||`
+  const initialEntryPage = entriesCache.get(initialScopeKey)
   const sidebar = ref<ClientSidebarDto>(initialSidebar)
-  const entries = ref<ClientEntryDto[]>([])
-  const totalEntries = ref(0)
+  const entries = ref<ClientEntryDto[]>(initialEntryPage?.entries ?? [])
+  const totalEntries = ref(initialEntryPage?.total ?? 0)
   const selectedEntry = ref<ClientEntryDto | null>(null)
 
   const filter = ref<FlowFilter>('unread')
@@ -323,6 +328,7 @@ export const useClientStore = defineStore('xrss-client', () => {
 
   const loadingSidebar = ref(false)
   const loadingEntries = ref(false)
+  const syncing = ref(false)
   const refreshing = ref(false)
   const fetchingContent = ref(false)
 
@@ -332,7 +338,7 @@ export const useClientStore = defineStore('xrss-client', () => {
   let hydratingPrefs = false
   let sidebarRequestSeq = 0
   let entriesRequestSeq = 0
-  let lastEntriesScopeKey = ''
+  let lastEntriesScopeKey = initialEntryPage ? initialScopeKey : ''
 
   function currentEntriesScopeKey(): string {
     return `${activeAccountId.value}|${filter.value}|${selectedCategoryId.value ?? ''}|${selectedFeedId.value ?? ''}|${search.value.trim()}`
@@ -608,6 +614,107 @@ export const useClientStore = defineStore('xrss-client', () => {
     setClientCustomFonts(uploadedFonts.value.filter((f) => f.id !== fontId))
   }
 
+  function applyAccountDiskCache(
+    accountId: string,
+    cachedSidebar: ClientSidebarDto | null | undefined,
+    cachedEntries: Record<string, CachedEntryPageDto> | null | undefined,
+  ): void {
+    if (cachedSidebar) {
+      sidebarCache.set(accountId, cachedSidebar)
+      saveSidebarCacheMap(sidebarCache)
+      if (accountId === activeAccountId.value) {
+        sidebar.value = cachedSidebar
+      }
+    }
+    if (cachedEntries && typeof cachedEntries === 'object') {
+      let entriesTouched = false
+      for (const [rawKey, page] of Object.entries(cachedEntries)) {
+        if (!page || !Array.isArray(page.entries)) continue
+        const fullKey = `${accountId}|${rawKey}|`
+        entriesCache.delete(fullKey)
+        entriesCache.set(fullKey, {
+          total: typeof page.total === 'number' ? page.total : page.entries.length,
+          entries: page.entries,
+          cachedAt: typeof page.updated_at === 'number' && page.updated_at > 0 ? page.updated_at : Date.now(),
+        })
+        entriesTouched = true
+      }
+      if (entriesTouched) {
+        while (entriesCache.size > MAX_MEM_ENTRY_SCOPES) {
+          const oldestKey = entriesCache.keys().next().value
+          if (!oldestKey) break
+          entriesCache.delete(oldestKey)
+        }
+        saveEntriesCacheMap(entriesCache)
+      }
+    }
+    if (accountId === activeAccountId.value) {
+      const scopeKey = currentEntriesScopeKey()
+      const page = entriesCache.get(scopeKey)
+      if (page) {
+        entries.value = page.entries
+        totalEntries.value = page.total
+        lastEntriesScopeKey = scopeKey
+      }
+    }
+  }
+
+  function hydrateFromBootstrap(boot: ClientBootstrapDto): void {
+    if (Array.isArray(boot.accounts)) {
+      accounts.value = boot.accounts
+    }
+    if (boot.active_account_id && accounts.value.some((a) => a.id === boot.active_account_id)) {
+      activeAccountId.value = boot.active_account_id
+      try {
+        localStorage.setItem(ACTIVE_ACC_KEY, activeAccountId.value)
+      } catch {
+        // ignore
+      }
+    } else if (!accounts.value.some((a) => a.id === activeAccountId.value)) {
+      activeAccountId.value = accounts.value[0]?.id ?? 'local'
+    }
+
+    const activeId = activeAccountId.value
+    if (boot.cached_sidebar) {
+      applyAccountDiskCache(activeId, boot.cached_sidebar, boot.cached_entries)
+    } else {
+      const localMemSidebar = sidebarCache.get(activeId)
+      if (localMemSidebar) {
+        sidebar.value = localMemSidebar
+      }
+      if (boot.cached_entries && Object.keys(boot.cached_entries).length > 0) {
+        applyAccountDiskCache(activeId, null, boot.cached_entries)
+      } else {
+        const scopeKey = currentEntriesScopeKey()
+        const memPage = entriesCache.get(scopeKey)
+        if (memPage) {
+          entries.value = memPage.entries
+          totalEntries.value = memPage.total
+          lastEntriesScopeKey = scopeKey
+        }
+      }
+    }
+  }
+
+  function hydrateFromAccountCache(accountId: string, cache: ClientAccountCacheDto): void {
+    applyAccountDiskCache(accountId, cache.sidebar, cache.entries)
+  }
+
+  async function syncActiveAccount(): Promise<void> {
+    syncing.value = true
+    try {
+      const results = await Promise.allSettled([loadSidebar(), loadEntries()])
+      const firstErr = results.find((r) => r.status === 'rejected') as
+        | PromiseRejectedResult
+        | undefined
+      if (firstErr) {
+        throw firstErr.reason
+      }
+    } finally {
+      syncing.value = false
+    }
+  }
+
   async function init(): Promise<void> {
     accounts.value = await clientApi.listAccounts()
     if (!accounts.value.some((a) => a.id === activeAccountId.value)) {
@@ -617,7 +724,14 @@ export const useClientStore = defineStore('xrss-client', () => {
     if (cachedSidebar && sidebar.value.feeds.length === 0 && sidebar.value.categories.length === 0) {
       sidebar.value = cachedSidebar
     }
-    await Promise.all([loadSidebar(), loadEntries()])
+    const scopeKey = currentEntriesScopeKey()
+    const cachedPage = entriesCache.get(scopeKey)
+    if (cachedPage && entries.value.length === 0) {
+      entries.value = cachedPage.entries
+      totalEntries.value = cachedPage.total
+      lastEntriesScopeKey = scopeKey
+    }
+    await syncActiveAccount()
   }
 
   async function selectAccount(id: string): Promise<void> {
@@ -633,7 +747,9 @@ export const useClientStore = defineStore('xrss-client', () => {
     selectedCategoryId.value = null
     selectedFeedId.value = null
     selectedEntry.value = null
-    sidebar.value = sidebarCache.get(id) ?? emptySidebar()
+
+    const memSidebar = sidebarCache.get(id)
+    sidebar.value = memSidebar ?? emptySidebar()
     const nextScopeKey = currentEntriesScopeKey()
     const cachedPage = entriesCache.get(nextScopeKey)
     if (cachedPage) {
@@ -645,7 +761,19 @@ export const useClientStore = defineStore('xrss-client', () => {
       totalEntries.value = 0
       lastEntriesScopeKey = ''
     }
-    await Promise.all([loadSidebar(), loadEntries()])
+
+    if (!memSidebar || !cachedPage) {
+      try {
+        const diskCache = await clientApi.getAccountCache(id)
+        if (activeAccountId.value === id) {
+          hydrateFromAccountCache(id, diskCache)
+        }
+      } catch {
+        // ignore if server adapter or no disk cache
+      }
+    }
+
+    await syncActiveAccount()
   }
 
   async function loadSidebar(): Promise<void> {
@@ -877,9 +1005,13 @@ export const useClientStore = defineStore('xrss-client', () => {
     search,
     loadingSidebar,
     loadingEntries,
+    syncing,
     refreshing,
     fetchingContent,
     readerPrefs,
+    hydrateFromBootstrap,
+    hydrateFromAccountCache,
+    syncActiveAccount,
     init,
     selectAccount,
     loadSidebar,

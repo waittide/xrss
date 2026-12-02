@@ -166,19 +166,18 @@ watch(
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
-  try {
-    const [health, diskPrefs, nativeIcon] = await Promise.all([
-      clientApi.getHealth().catch(() => null),
-      clientApi.getPreferences().catch(() => null),
-      clientApi.getAppIcon().catch(() => null),
-      client.loadSystemFonts(),
-      client.loadCustomFonts(),
-    ])
+  // Load system & custom fonts asynchronously without blocking initial cached render.
+  void client.loadSystemFonts()
+  void client.loadCustomFonts()
 
-    if (Array.isArray(health?.host_system_fonts) && health.host_system_fonts.length > 0) {
-      setHostSystemFonts(health.host_system_fonts)
+  try {
+    const boot = await clientApi.getBootstrap()
+
+    if (Array.isArray(boot.host_system_fonts) && boot.host_system_fonts.length > 0) {
+      setHostSystemFonts(boot.host_system_fonts)
     }
 
+    const diskPrefs = boot.preferences
     const mergedTheme: Partial<StoredThemePrefs> = {}
     if (diskPrefs && typeof diskPrefs === 'object') {
       if (typeof diskPrefs.theme_mode === 'string') {
@@ -205,8 +204,8 @@ onMounted(async () => {
       client.hydrateClientPreferences(diskPrefs)
     }
 
-    if (nativeIcon?.icon) {
-      mergedTheme.app_icon = nativeIcon.icon as StoredThemePrefs['app_icon']
+    if (boot.app_icon) {
+      mergedTheme.app_icon = boot.app_icon as StoredThemePrefs['app_icon']
     } else if (diskPrefs && typeof diskPrefs.app_icon === 'string') {
       mergedTheme.app_icon = diskPrefs.app_icon as StoredThemePrefs['app_icon']
     }
@@ -223,7 +222,13 @@ onMounted(async () => {
     })
     client.enableNativePrefsSync()
 
-    await client.init()
+    // Immediately render cached accounts, sidebar, and entries from disk snapshot.
+    client.hydrateFromBootstrap(boot)
+
+    // Dynamically sync latest data in the background without blocking cached UI.
+    void client.syncActiveAccount().catch((err) => {
+      snackbar.show(err instanceof Error ? err.message : String(err), 'error')
+    })
   } catch (err) {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   }
@@ -490,6 +495,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
           v-show="listPane === 'feeds'"
           :settings-open="settingsOpen"
           :refreshing="client.refreshing"
+          :syncing="client.syncing"
           @select-scope="selectScope"
           @open-feed-options="(f) => (editingFeed = f)"
           @open-group-options="(c) => (editingCategory = c)"
@@ -540,6 +546,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
         v-show="!mobileShowReading && listPane === 'feeds'"
         :settings-open="settingsOpen"
         :refreshing="client.refreshing"
+        :syncing="client.syncing"
         @select-scope="selectScope"
         @open-feed-options="(f) => (editingFeed = f)"
         @open-group-options="(c) => (editingCategory = c)"

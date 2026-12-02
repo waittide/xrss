@@ -66,6 +66,30 @@ export interface ClientEntryPageDto {
   entries: ClientEntryDto[]
 }
 
+export interface CachedEntryPageDto {
+  total: number
+  entries: ClientEntryDto[]
+  updated_at: number
+}
+
+export interface ClientBootstrapDto {
+  status: string
+  mode: string
+  version: string
+  host_system_fonts?: HostSystemFontFaceDto[]
+  preferences: Record<string, unknown>
+  app_icon: string
+  accounts: PublicAccountDto[]
+  active_account_id: string
+  cached_sidebar: ClientSidebarDto | null
+  cached_entries: Record<string, CachedEntryPageDto>
+}
+
+export interface ClientAccountCacheDto {
+  sidebar: ClientSidebarDto | null
+  entries: Record<string, CachedEntryPageDto>
+}
+
 export interface ClientDiscoveredFeedDto {
   url: string
   title: string
@@ -82,7 +106,100 @@ export interface AccountFormPayload {
   password: string
 }
 
+interface TauriInternals {
+  invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
+}
+
+interface IpcApiResponse {
+  status: number
+  content_type: string
+  body: string
+}
+
 const LAUNCH_TOKEN_KEY = 'xrss.launch_token'
+
+function getTauriInternals(): TauriInternals | null {
+  if (typeof window === 'undefined') return null
+  const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals })
+    .__TAURI_INTERNALS__
+  if (internals && typeof internals.invoke === 'function') {
+    return internals
+  }
+  return null
+}
+
+export function isTauriRuntime(): boolean {
+  return getTauriInternals() !== null
+}
+
+/**
+ * Resolves gateway-relative `/_app/...` asset paths (icons, fonts) to the
+ * in-process `xrss` custom URI scheme when running inside Tauri, or keeps them
+ * relative when running over HTTP (`--headless-gateway` / Vite dev).
+ */
+export function resolveClientAssetUrl(url: string | null | undefined): string {
+  if (!url) return ''
+  if (!url.startsWith('/_app/')) return url
+  if (!isTauriRuntime() || typeof window === 'undefined') return url
+  if (window.location.protocol === 'tauri:') {
+    return `xrss://localhost${url}`
+  }
+  const proto = window.location.protocol === 'https:' ? 'https:' : 'http:'
+  return `${proto}//xrss.localhost${url}`
+}
+
+function mapSidebarAssets(sb: ClientSidebarDto): ClientSidebarDto {
+  if (!isTauriRuntime()) return sb
+  return {
+    ...sb,
+    feeds: sb.feeds.map((f) => ({
+      ...f,
+      icon_url: f.icon_url ? resolveClientAssetUrl(f.icon_url) : null,
+    })),
+  }
+}
+
+function mapEntryAssets(e: ClientEntryDto): ClientEntryDto {
+  if (!isTauriRuntime()) return e
+  return {
+    ...e,
+    feed_icon_url: e.feed_icon_url ? resolveClientAssetUrl(e.feed_icon_url) : null,
+  }
+}
+
+function mapEntryPageAssets(page: ClientEntryPageDto): ClientEntryPageDto {
+  if (!isTauriRuntime()) return page
+  return {
+    ...page,
+    entries: page.entries.map(mapEntryAssets),
+  }
+}
+
+function mapCachedEntriesAssets(
+  entriesMap: Record<string, CachedEntryPageDto> | null | undefined,
+): Record<string, CachedEntryPageDto> {
+  if (!entriesMap || typeof entriesMap !== 'object') return {}
+  if (!isTauriRuntime()) return entriesMap
+  const out: Record<string, CachedEntryPageDto> = {}
+  for (const [k, page] of Object.entries(entriesMap)) {
+    out[k] = {
+      ...page,
+      entries: Array.isArray(page.entries) ? page.entries.map(mapEntryAssets) : [],
+    }
+  }
+  return out
+}
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf)
+  const chunkSize = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length))
+    binary += String.fromCharCode(...slice)
+  }
+  return btoa(binary)
+}
 
 export function captureLaunchTokenFromHash(): void {
   if (typeof window === 'undefined') return
@@ -129,25 +246,61 @@ async function clientFetch<T>(
     if (qs) url += (url.includes('?') ? '&' : '?') + qs
   }
 
+  let bodyStr: string | undefined
+  let contentType: string | undefined
+  if (opts.rawBody !== undefined) {
+    contentType = opts.contentType ?? 'application/xml; charset=utf-8'
+    bodyStr = opts.rawBody
+  } else if (opts.body !== undefined) {
+    contentType = 'application/json'
+    bodyStr = JSON.stringify(opts.body)
+  }
+
+  const tauri = getTauriInternals()
+  if (tauri) {
+    const resp = await tauri.invoke<IpcApiResponse>('xrss_api', {
+      req: {
+        method: opts.method ?? 'GET',
+        path: url,
+        body: bodyStr ?? null,
+        content_type: contentType ?? null,
+      },
+    })
+    if (resp.status === 204) return undefined as T
+    const ct = resp.content_type ?? ''
+    if (resp.status < 200 || resp.status >= 300) {
+      let msg = `HTTP ${resp.status}`
+      try {
+        if (ct.includes('application/json')) {
+          const data = JSON.parse(resp.body) as { error_message?: string }
+          msg = data.error_message || msg
+        } else if (resp.body.trim()) {
+          msg = resp.body.trim()
+        }
+      } catch {
+        // keep fallback
+      }
+      throw new Error(msg)
+    }
+    if (ct.includes('application/json')) {
+      return JSON.parse(resp.body) as T
+    }
+    return resp.body as unknown as T
+  }
+
   const headers: Record<string, string> = {}
   const token = getLaunchToken()
   if (token) {
     headers['X-Xrss-Launch-Token'] = token
   }
-
-  let body: BodyInit | undefined
-  if (opts.rawBody !== undefined) {
-    headers['Content-Type'] = opts.contentType ?? 'application/xml; charset=utf-8'
-    body = opts.rawBody
-  } else if (opts.body !== undefined) {
-    headers['Content-Type'] = 'application/json'
-    body = JSON.stringify(opts.body)
+  if (contentType) {
+    headers['Content-Type'] = contentType
   }
 
   const res = await fetch(url, {
     method: opts.method ?? 'GET',
     headers,
-    body,
+    body: bodyStr,
   })
   if (res.status === 204) return undefined as T
 
@@ -182,16 +335,70 @@ export const clientApi = {
       version: string
       host_system_fonts?: HostSystemFontFaceDto[]
     }>('/_app/api/health'),
+  getBootstrap: async (): Promise<ClientBootstrapDto> => {
+    const boot = await clientFetch<ClientBootstrapDto>('/_app/api/bootstrap')
+    return {
+      ...boot,
+      cached_sidebar: boot.cached_sidebar ? mapSidebarAssets(boot.cached_sidebar) : null,
+      cached_entries: mapCachedEntriesAssets(boot.cached_entries),
+    }
+  },
+  getAccountCache: async (accountId: string): Promise<ClientAccountCacheDto> => {
+    const cache = await clientFetch<ClientAccountCacheDto>(
+      `/_app/api/accounts/${encodeURIComponent(accountId)}/cache`,
+    )
+    return {
+      sidebar: cache.sidebar ? mapSidebarAssets(cache.sidebar) : null,
+      entries: mapCachedEntriesAssets(cache.entries),
+    }
+  },
   getPreferences: () => clientFetch<Record<string, unknown>>('/_app/api/preferences'),
   putPreferences: (patch: Record<string, unknown>) =>
     clientFetch<Record<string, unknown>>('/_app/api/preferences', {
       method: 'PUT',
       body: patch,
     }),
-  listSystemFonts: () =>
-    clientFetch<{ fonts: string[]; entries?: ClientSystemFontDto[] }>('/_app/api/system-fonts'),
-  listCustomFonts: () => clientFetch<{ fonts: CustomFontDto[] }>('/_app/api/custom-fonts'),
+  listSystemFonts: async () => {
+    const res = await clientFetch<{ fonts: string[]; entries?: ClientSystemFontDto[] }>(
+      '/_app/api/system-fonts',
+    )
+    if (!isTauriRuntime() || !Array.isArray(res.entries)) return res
+    return {
+      ...res,
+      entries: res.entries.map((entry) => ({
+        ...entry,
+        url: resolveClientAssetUrl(entry.url),
+      })),
+    }
+  },
+  listCustomFonts: async () => {
+    const res = await clientFetch<{ fonts: CustomFontDto[] }>('/_app/api/custom-fonts')
+    if (!isTauriRuntime() || !Array.isArray(res.fonts)) return res
+    return {
+      fonts: res.fonts.map((f) => ({
+        ...f,
+        url: f.url ? resolveClientAssetUrl(f.url) : f.url,
+      })),
+    }
+  },
   uploadCustomFont: async (file: File, customName?: string): Promise<CustomFontDto> => {
+    if (isTauriRuntime()) {
+      const buf = await file.arrayBuffer()
+      const data_base64 = arrayBufferToBase64(buf)
+      const added = await clientFetch<CustomFontDto>('/_app/api/custom-fonts/base64', {
+        method: 'POST',
+        body: {
+          filename: file.name || 'font.ttf',
+          name: customName?.trim() || undefined,
+          data_base64,
+        },
+      })
+      return {
+        ...added,
+        url: added.url ? resolveClientAssetUrl(added.url) : added.url,
+      }
+    }
+
     const form = new FormData()
     form.append('file', file)
     if (customName && customName.trim()) {
@@ -249,9 +456,13 @@ export const clientApi = {
     clientFetch<void>(`/_app/api/accounts/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  getSidebar: (accountId: string) =>
-    clientFetch<ClientSidebarDto>(`/_app/api/accounts/${encodeURIComponent(accountId)}/sidebar`),
-  listEntries: (
+  getSidebar: async (accountId: string) =>
+    mapSidebarAssets(
+      await clientFetch<ClientSidebarDto>(
+        `/_app/api/accounts/${encodeURIComponent(accountId)}/sidebar`,
+      ),
+    ),
+  listEntries: async (
     accountId: string,
     query: {
       status?: string
@@ -263,9 +474,12 @@ export const clientApi = {
       offset?: number
     },
   ) =>
-    clientFetch<ClientEntryPageDto>(`/_app/api/accounts/${encodeURIComponent(accountId)}/entries`, {
-      query,
-    }),
+    mapEntryPageAssets(
+      await clientFetch<ClientEntryPageDto>(
+        `/_app/api/accounts/${encodeURIComponent(accountId)}/entries`,
+        { query },
+      ),
+    ),
   setEntryStatus: (accountId: string, entry_id: string, status: 'read' | 'unread') =>
     clientFetch<void>(`/_app/api/accounts/${encodeURIComponent(accountId)}/entries/status`, {
       method: 'POST',

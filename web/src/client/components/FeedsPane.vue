@@ -31,6 +31,7 @@ import PullRefreshIndicator from './PullRefreshIndicator.vue'
 const props = defineProps<{
   settingsOpen: boolean
   refreshing: boolean
+  syncing?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -480,7 +481,7 @@ function onScrollMouseUp(): void {
         :disabled="refreshing"
         @click="emit('refresh')"
       >
-        <LuRefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" />
+        <LuRefreshCw class="size-4" :class="refreshing || syncing ? 'animate-spin' : ''" />
       </Button>
     </header>
 
