@@ -567,7 +567,7 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         sample_ttf.as_slice()
     );
 
-    // 8. Persistent disk snapshot cache across full app restart (in-process router, zero remote calls)
+    // 8. Persistent disk snapshot cache + preferred fixed loopback port across restart
     let _ = http
         .put(format!("{base}/_app/api/preferences"))
         .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
@@ -595,43 +595,51 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
     // Shut down the first gateway instance completely (simulating app exit)
     gw.shutdown();
 
-    // Start a fresh in-process router on the same data_dir (no TCP port, zero remote calls!)
-    let restarted_state =
-        xrss_app_lib::gateway::build_state(client_dir.path().to_path_buf(), None, None, true, None)
-            .await
-            .unwrap();
-    let restarted_router = xrss_app_lib::gateway::build_router(restarted_state);
+    // Occupy the first preferred port to verify fallback to the next preferred port works cleanly
+    let blocker = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let blocked_port = blocker.local_addr().unwrap().port();
+    let fallback_probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let preferred_port = fallback_probe.local_addr().unwrap().port();
+    drop(fallback_probe);
 
-    let boot_req = axum::http::Request::builder()
-        .method("GET")
-        .uri("/_app/api/bootstrap")
-        .body(axum::body::Body::empty())
-        .unwrap();
-    let boot_resp = tower::ServiceExt::oneshot(restarted_router.clone(), boot_req)
+    let restarted_token = "restarted-token-456".to_string();
+    let gw2 = xrss_app_lib::gateway::start_gateway_on_preferred_loopback(
+        &[blocked_port, preferred_port],
+        client_dir.path().to_path_buf(),
+        None,
+        Some(restarted_token.clone()),
+        true,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(gw2.addr.port(), preferred_port);
+    drop(blocker);
+
+    let boot: Value = http
+        .get(format!("{}/_app/api/bootstrap", gw2.url))
+        .header(APP_LAUNCH_TOKEN_HEADER, &restarted_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
         .await
         .unwrap();
-    assert_eq!(boot_resp.status(), StatusCode::OK);
-    let boot_bytes = axum::body::to_bytes(boot_resp.into_body(), 4 * 1024 * 1024)
-        .await
-        .unwrap();
-    let boot: Value = serde_json::from_slice(&boot_bytes).unwrap();
     assert_eq!(boot["active_account_id"], mf_id);
     assert_eq!(boot["cached_sidebar"]["feeds"].as_array().unwrap().len(), 1);
     assert!(boot["cached_entries"].get("unread||").is_some());
 
     // Account cache endpoint returns the exact persisted remote snapshot too
-    let cache_req = axum::http::Request::builder()
-        .method("GET")
-        .uri(format!("/_app/api/accounts/{mf_id}/cache"))
-        .body(axum::body::Body::empty())
-        .unwrap();
-    let cache_resp = tower::ServiceExt::oneshot(restarted_router, cache_req)
+    let cache_json: Value = http
+        .get(format!("{}/_app/api/accounts/{mf_id}/cache", gw2.url))
+        .header(APP_LAUNCH_TOKEN_HEADER, &restarted_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
         .await
         .unwrap();
-    assert_eq!(cache_resp.status(), StatusCode::OK);
-    let cache_bytes = axum::body::to_bytes(cache_resp.into_body(), 4 * 1024 * 1024)
-        .await
-        .unwrap();
-    let cache_json: Value = serde_json::from_slice(&cache_bytes).unwrap();
     assert_eq!(cache_json["sidebar"]["feeds"].as_array().unwrap().len(), 1);
+
+    gw2.shutdown();
 }

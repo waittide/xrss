@@ -180,10 +180,6 @@ pub fn build_router(state: ClientGatewayState) -> Router {
                 .post(upload_custom_font_handler.layer(DefaultBodyLimit::max(34 * 1024 * 1024))),
         )
         .route(
-            "/custom-fonts/base64",
-            post(upload_custom_font_base64_handler.layer(DefaultBodyLimit::max(50 * 1024 * 1024))),
-        )
-        .route(
             "/custom-fonts/{font_id}",
             delete(delete_custom_font_handler),
         )
@@ -282,8 +278,62 @@ pub async fn start_gateway(
     .await
 }
 
+pub const PREFERRED_LOOPBACK_PORTS: [u16; 10] = [
+    41937, 41938, 41939, 41940, 41941, 41942, 41943, 41944, 41945, 41946,
+];
+
+pub async fn bind_preferred_loopback_listener(ports: &[u16]) -> std::io::Result<TcpListener> {
+    for &port in ports {
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+        if let Ok(listener) = TcpListener::bind(addr).await {
+            return Ok(listener);
+        }
+    }
+    TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).await
+}
+
+pub async fn start_gateway_on_preferred_loopback(
+    ports: &[u16],
+    data_dir: PathBuf,
+    external_dist_dir: Option<PathBuf>,
+    launch_token: Option<String>,
+    allow_private_ips: bool,
+    icon_applier: Option<IconApplier>,
+) -> anyhow::Result<RunningClientGateway> {
+    let listener = bind_preferred_loopback_listener(ports).await?;
+    start_gateway_with_listener(
+        listener,
+        data_dir,
+        external_dist_dir,
+        launch_token,
+        allow_private_ips,
+        icon_applier,
+    )
+    .await
+}
+
 pub async fn start_gateway_with_icon_applier(
     bind_addr: SocketAddr,
+    data_dir: PathBuf,
+    external_dist_dir: Option<PathBuf>,
+    launch_token: Option<String>,
+    allow_private_ips: bool,
+    icon_applier: Option<IconApplier>,
+) -> anyhow::Result<RunningClientGateway> {
+    let listener = TcpListener::bind(bind_addr).await?;
+    start_gateway_with_listener(
+        listener,
+        data_dir,
+        external_dist_dir,
+        launch_token,
+        allow_private_ips,
+        icon_applier,
+    )
+    .await
+}
+
+async fn start_gateway_with_listener(
+    listener: TcpListener,
     data_dir: PathBuf,
     external_dist_dir: Option<PathBuf>,
     launch_token: Option<String>,
@@ -301,7 +351,6 @@ pub async fn start_gateway_with_icon_applier(
     let initial_app_icon = state.app_icon.current();
     let host_fonts = state.host_fonts.clone();
     let router = build_router(state);
-    let listener = TcpListener::bind(bind_addr).await?;
     let addr = listener.local_addr()?;
     let url = format_gateway_url(addr);
 
@@ -837,64 +886,6 @@ async fn upload_custom_font_handler(
         .add(
             file_name.as_deref().unwrap_or("font.ttf"),
             custom_name.as_deref(),
-            &bytes,
-        )
-        .await
-    {
-        Ok(f) => {
-            let css_format = match f.format {
-                xrss_core::infra::fonts::FontFormat::Woff2 => "woff2",
-                xrss_core::infra::fonts::FontFormat::Woff => "woff",
-                xrss_core::infra::fonts::FontFormat::Otf => "opentype",
-                xrss_core::infra::fonts::FontFormat::Ttf => "truetype",
-            };
-            (
-                StatusCode::CREATED,
-                Json(json!({
-                    "id": f.id,
-                    "name": f.name,
-                    "file_name": f.file_name,
-                    "format": f.format,
-                    "css_format": css_format,
-                    "size_bytes": f.size_bytes,
-                    "url": format!("/_app/fonts/custom/{}", f.id),
-                })),
-            )
-                .into_response()
-        }
-        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
-    }
-}
-
-#[derive(Deserialize)]
-struct UploadFontBase64Payload {
-    filename: String,
-    name: Option<String>,
-    data_base64: String,
-}
-
-async fn upload_custom_font_base64_handler(
-    State(state): State<ClientGatewayState>,
-    Json(body): Json<UploadFontBase64Payload>,
-) -> Response {
-    let bytes = match BASE64_STANDARD.decode(body.data_base64.trim().as_bytes()) {
-        Ok(b) => b,
-        Err(e) => return err_resp(StatusCode::BAD_REQUEST, format!("invalid base64: {e}")),
-    };
-    let custom_name = body
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    match state
-        .custom_fonts
-        .add(
-            if body.filename.trim().is_empty() {
-                "font.ttf"
-            } else {
-                body.filename.trim()
-            },
-            custom_name,
             &bytes,
         )
         .await

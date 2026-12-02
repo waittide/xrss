@@ -40,19 +40,10 @@ function sanitizeCssToken(raw: string): string {
 
 function buildHostSystemFontUrl(slot: number): string {
   const path = `/_app/fonts/host/${encodeURIComponent(String(slot))}`
-  if (typeof window === 'undefined') return path
-  const internals = (
-    window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } }
-  ).__TAURI_INTERNALS__
-  if (internals && typeof internals.invoke === 'function') {
-    if (window.location.protocol === 'tauri:') {
-      return `xrss://localhost${path}`
-    }
-    const proto = window.location.protocol === 'https:' ? 'https:' : 'http:'
-    return `${proto}//xrss.localhost${path}`
-  }
   const baseOrigin =
-    window.location.origin && window.location.origin !== 'null' ? window.location.origin : ''
+    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
+      ? window.location.origin
+      : ''
   return baseOrigin ? new URL(path, baseOrigin).href : path
 }
 
