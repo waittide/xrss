@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { MdTextField } from '@/components/ui'
+import { Button, Card, Field } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { useThemeStore } from '@/stores/theme'
@@ -45,108 +45,44 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <div class="auth-stage">
-    <m3e-card variant="elevated" class="auth-card">
-      <div slot="content" class="card-body">
-        <div class="brand-header">
-          <img :src="theme.appIconSrc" alt="XRSS" class="brand-icon" />
-          <h1 class="md-headline-small brand-title">{{ t('auth.setupTitle') }}</h1>
-          <p class="md-body-medium brand-sub">{{ t('auth.setupSubtitle') }}</p>
-        </div>
-
-        <form class="auth-form" @submit.prevent="onSubmit">
-          <MdTextField
-            v-model="username"
-            :label="t('auth.username')"
-            autocomplete="username"
-          />
-          <MdTextField
-            v-model="displayName"
-            :label="t('auth.displayName')"
-          />
-          <MdTextField
-            v-model="password"
-            type="password"
-            :label="t('auth.password')"
-            autocomplete="new-password"
-          />
-          <MdTextField
-            v-model="confirmPassword"
-            type="password"
-            :label="t('auth.confirmPassword')"
-            autocomplete="new-password"
-            :error="errorMsg"
-          />
-          <m3e-button
-            type="submit"
-            variant="filled"
-            size="small"
-            :disabled="submitting"
-            class="submit-btn"
-          >
-            {{ submitting ? t('common.loading') : t('auth.setupSubmit') }}
-          </m3e-button>
-        </form>
+  <div class="flex min-h-dvh items-center justify-center bg-background p-4">
+    <Card class="w-full max-w-sm p-6 sm:p-7">
+      <div class="flex flex-col items-center text-center gap-2 mb-6">
+        <img
+          :src="theme.appIconSrc"
+          alt="XRSS"
+          class="size-12 rounded-xl border border-border shadow-xs"
+        />
+        <h1 class="text-xl font-semibold tracking-tight text-foreground mt-1">
+          {{ t('auth.setupTitle') }}
+        </h1>
+        <p class="text-xs text-muted-foreground">{{ t('auth.setupSubtitle') }}</p>
       </div>
-    </m3e-card>
+
+      <form class="flex flex-col gap-3.5" @submit.prevent="onSubmit">
+        <Field
+          v-model="username"
+          :label="t('auth.username')"
+          autocomplete="username"
+        />
+        <Field v-model="displayName" :label="t('auth.displayName')" />
+        <Field
+          v-model="password"
+          type="password"
+          :label="t('auth.password')"
+          autocomplete="new-password"
+        />
+        <Field
+          v-model="confirmPassword"
+          type="password"
+          :label="t('auth.confirmPassword')"
+          autocomplete="new-password"
+          :error="errorMsg"
+        />
+        <Button type="submit" class="w-full mt-1" :disabled="submitting">
+          {{ submitting ? t('common.loading') : t('auth.setupSubmit') }}
+        </Button>
+      </form>
+    </Card>
   </div>
 </template>
-
-<style scoped>
-.auth-stage {
-  min-height: 100dvh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--md-sys-color-surface);
-  padding: 1rem;
-}
-
-.auth-card {
-  width: 100%;
-  max-width: 28rem;
-}
-
-.card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding: 0.75rem;
-}
-
-.brand-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 0.5rem;
-}
-
-.brand-icon {
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: var(--md-sys-shape-corner-large);
-  box-shadow: var(--md-sys-elevation-1);
-}
-
-.brand-title {
-  color: var(--md-sys-color-on-surface);
-  font-weight: 500;
-}
-
-.brand-sub {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
-}
-
-.submit-btn {
-  width: 100%;
-  margin-top: 0.5rem;
-  --m3e-button-small-container-height: 2.75rem;
-}
-</style>

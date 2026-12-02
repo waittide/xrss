@@ -257,7 +257,7 @@ function formatBytes(n: number): string {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="text-sm font-semibold text-foreground">{{ t('settings.customFonts') }}</div>
-          <div class="text-xs text-muted-foreground mt-0.5">{{ t('settings.customFontsHint') }}</div>
+          <div class="text-xs text-muted-foreground mt-0.5">{{ t('settings.fontHint') }}</div>
         </div>
         <Button variant="secondary" size="sm" :disabled="uploadingFont" @click="triggerFontUpload">
           <LuUpload class="size-3.5" />

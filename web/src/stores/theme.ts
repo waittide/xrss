@@ -109,9 +109,9 @@ export const useThemeStore = defineStore('theme', () => {
     activateSystemFontStyle(uiFont.value)
     const stack = resolveUiFontStack(uiFont.value)
     if (stack) {
-      document.documentElement.style.setProperty('--font-sans', stack)
+      document.documentElement.style.setProperty('--app-font-sans', stack)
     } else {
-      document.documentElement.style.removeProperty('--font-sans')
+      document.documentElement.style.removeProperty('--app-font-sans')
     }
   }
 

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui'
 import { LuX } from 'vue-icons-plus/lu'
+import { Button } from '@/components/ui'
 import type { ClientCategoryDto, ClientEntryDto, ClientFeedDto } from '@/client/api'
 import ArticleFlowPane from '@/client/components/ArticleFlowPane.vue'
 import DesktopFilterRail from '@/client/components/DesktopFilterRail.vue'
@@ -217,10 +219,9 @@ function loadSplitRatio(): number {
 }
 const splitRatio = ref<number>(loadSplitRatio())
 
-function onSplitPaneChange(ev: Event): void {
-  const raw = Number((ev.target as { value?: number | string }).value)
-  if (!Number.isFinite(raw)) return
-  const clamped = Math.min(52, Math.max(22, Math.round(raw * 10) / 10))
+function onSplitResize(size: number): void {
+  if (!Number.isFinite(size)) return
+  const clamped = Math.min(52, Math.max(22, Math.round(size * 10) / 10))
   splitRatio.value = clamped
   try {
     localStorage.setItem(SPLIT_RATIO_KEY, String(clamped))
@@ -353,7 +354,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="workspace-shell">
+  <div class="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground select-none md:flex-row">
     <DesktopFilterRail
       :settings-open="false"
       @select-filter="selectDesktopFilter"
@@ -361,17 +362,19 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       @toggle-settings="router.push('/settings')"
     />
 
-    <!-- Expanded (>= 840px) Resizable M3E Split Pane -->
-    <m3e-split-pane
+    <!-- Expanded (>= 840px) Resizable shadcn Split Pane -->
+    <SplitterGroup
       v-if="!isCompactViewport"
-      class="desktop-split-pane"
-      :value="splitRatio"
-      :min="22"
-      :max="52"
-      label="调整文章列表与阅读栏宽度"
-      @change="onSplitPaneChange"
+      direction="horizontal"
+      class="flex-1 min-w-0 h-full"
     >
-      <div slot="start" class="split-slot">
+      <SplitterPanel
+        :default-size="splitRatio"
+        :min-size="22"
+        :max-size="52"
+        class="h-full min-w-0 overflow-hidden"
+        @resize="onSplitResize"
+      >
         <FeedsPane
           v-show="listPane === 'feeds'"
           :settings-open="false"
@@ -395,9 +398,14 @@ function onGlobalKeydown(e: KeyboardEvent): void {
           @mark-scope-read="handleMarkScopeRead"
           @refresh="handleRefresh"
         />
-      </div>
+      </SplitterPanel>
 
-      <div slot="end" class="split-slot">
+      <SplitterResizeHandle
+        aria-label="调整文章列表与阅读栏宽度"
+        class="relative flex w-px items-center justify-center bg-border transition-colors hover:bg-primary/50 focus-visible:outline-none data-[state=drag]:bg-primary after:absolute after:inset-y-0 after:-left-1.5 after:-right-1.5 after:content-['']"
+      />
+
+      <SplitterPanel class="h-full min-w-0 overflow-hidden">
         <ReadingPane
           :entry="client.selectedEntry"
           :prev-entry="prevEntry"
@@ -413,10 +421,10 @@ function onGlobalKeydown(e: KeyboardEvent): void {
           @toggle-tts="toggleTts"
           @open-image="(src) => (lightboxSrc = src)"
         />
-      </div>
-    </m3e-split-pane>
+      </SplitterPanel>
+    </SplitterGroup>
 
-    <!-- Compact (< 840px) ReadYou Single-Pane Flow -->
+    <!-- Compact (< 840px) Single-Pane Flow -->
     <template v-else>
       <FeedsPane
         v-show="!mobileShowReading && listPane === 'feeds'"
@@ -468,16 +476,26 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
     <!-- Image Lightbox -->
     <Teleport to="body">
-      <div v-if="lightboxSrc" class="lightbox-backdrop" @click="lightboxSrc = null">
-        <m3e-icon-button
-          variant="filled"
-          class="lightbox-close"
+      <div
+        v-if="lightboxSrc"
+        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 cursor-zoom-out"
+        @click="lightboxSrc = null"
+      >
+        <Button
+          variant="secondary"
+          size="icon"
+          class="fixed right-[max(1rem,var(--safe-area-right))] top-[max(1rem,var(--safe-area-top))] rounded-full"
           aria-label="关闭大图"
           @click.stop="lightboxSrc = null"
         >
-          <LuX class="icon-md" />
-        </m3e-icon-button>
-        <img :src="lightboxSrc" alt="" class="lightbox-img" @click.stop />
+          <LuX class="size-4" />
+        </Button>
+        <img
+          :src="lightboxSrc"
+          alt=""
+          class="max-h-[90vh] max-w-[94vw] rounded-lg object-contain shadow-2xl"
+          @click.stop
+        />
       </div>
     </Teleport>
 
@@ -491,77 +509,3 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     />
   </div>
 </template>
-
-<style scoped>
-.workspace-shell {
-  height: 100dvh;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  user-select: none;
-}
-
-@media (min-width: 840px) {
-  .workspace-shell {
-    flex-direction: row;
-  }
-}
-
-.desktop-split-pane {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  --m3e-split-pane-drag-handle-container-width: 10px;
-  --m3e-split-pane-drag-handle-width: 3px;
-  --m3e-split-pane-drag-handle-height: 36px;
-  --m3e-split-pane-drag-handle-pressed-width: 5px;
-  --m3e-split-pane-drag-handle-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
-  --m3e-split-pane-drag-handle-pressed-color: var(--md-sys-color-primary);
-}
-
-.split-slot {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.lightbox-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-fullscreen);
-  background: color-mix(in srgb, var(--md-sys-color-scrim) 88%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  cursor: zoom-out;
-}
-
-.lightbox-close {
-  position: fixed;
-  top: max(1rem, var(--safe-area-top));
-  right: max(1rem, var(--safe-area-right));
-  --m3e-filled-icon-button-container-color: var(--md-sys-color-inverse-surface);
-  --m3e-filled-icon-button-icon-color: var(--md-sys-color-inverse-on-surface);
-}
-
-.lightbox-img {
-  max-width: 94vw;
-  max-height: 90vh;
-  border-radius: var(--md-sys-shape-corner-medium);
-  object-fit: contain;
-  box-shadow: var(--md-sys-elevation-3);
-}
-
-.icon-md {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-</style>
