@@ -1,0 +1,7 @@
+/* Mobile Safe Area Insets (iOS notch / Android WindowInsetsCompat host bridge) */
+:root {
+  --safe-area-top: max(env(safe-area-inset-top, 0px), var(--host-safe-area-top, 0px));
+  --safe-area-right: max(env(safe-area-inset-right, 0px), var(--host-safe-area-right, 0px));
+  --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--host-safe-area-bottom, 0px));
+  --safe-area-left: max(env(safe-area-inset-left, 0px), var(--host-safe-area-left, 0px));
+}

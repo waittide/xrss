@@ -1,0 +1,271 @@
+/* RSS Article Prose Typography (MD3-harmonized) */
+.xrss-prose,
+.rss-prose {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--rss-font-size, 1rem);
+  line-height: var(--rss-line-height, 1.75);
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.xrss-prose > * + *,
+.rss-prose > * + * {
+  margin-top: 0.9em;
+}
+.xrss-prose h1,
+.xrss-prose h2,
+.xrss-prose h3,
+.xrss-prose h4,
+.rss-prose h1,
+.rss-prose h2,
+.rss-prose h3,
+.rss-prose h4 {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
+  line-height: 1.35;
+  margin-top: 1.4em;
+  margin-bottom: 0.5em;
+}
+.xrss-prose h1,
+.rss-prose h1 { font-size: 1.55em; }
+.xrss-prose h2,
+.rss-prose h2 { font-size: 1.3em; }
+.xrss-prose h3,
+.rss-prose h3 { font-size: 1.12em; }
+
+/* Strict underline styling only on real HTML <a href> text (never media-only links) */
+.xrss-prose a:not(.xrss-link-media),
+.rss-prose a:not(.xrss-link-media) {
+  color: var(--md-sys-color-primary);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  padding: 0.05em 0.2em;
+  margin: 0 -0.12em;
+  border-radius: var(--radius-corner-xs);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  transition: background-color 150ms ease, text-decoration-color 150ms ease;
+}
+.xrss-prose a:not(.xrss-link-media):hover,
+.xrss-prose a:not(.xrss-link-media):active,
+.rss-prose a:not(.xrss-link-media):hover,
+.rss-prose a:not(.xrss-link-media):active {
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 55%, transparent);
+  text-decoration-color: var(--md-sys-color-primary);
+}
+.xrss-prose a.xrss-link-media,
+.rss-prose a.xrss-link-media {
+  text-decoration: none;
+}
+
+.xrss-prose img,
+.xrss-prose video,
+.rss-prose img,
+.rss-prose video {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--xrss-image-radius, 12px);
+  margin: 1rem auto;
+  display: block;
+}
+.xrss-prose figure,
+.rss-prose figure {
+  max-width: 100%;
+  margin: 1.15rem 0;
+}
+.xrss-prose figcaption,
+.rss-prose figcaption {
+  margin-top: 0.45rem;
+  font-size: 0.85em;
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+.xrss-prose iframe,
+.xrss-prose embed,
+.xrss-prose object,
+.xrss-prose svg,
+.rss-prose iframe,
+.rss-prose embed,
+.rss-prose object,
+.rss-prose svg {
+  max-width: 100%;
+}
+.xrss-prose blockquote,
+.rss-prose blockquote {
+  border-left: 3px solid var(--md-sys-color-primary);
+  background: var(--md-sys-color-surface-container-low);
+  padding: 0.75rem 1rem;
+  border-radius: 0 var(--radius-corner-md) var(--radius-corner-md) 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.xrss-prose pre,
+.rss-prose pre {
+  background: var(--md-sys-color-surface-container-high);
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-corner-md);
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: 0.88em;
+  line-height: 1.6;
+}
+.xrss-prose code,
+.rss-prose code {
+  background: var(--md-sys-color-surface-container-high);
+  padding: 0.12rem 0.35rem;
+  border-radius: var(--radius-corner-xs);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.xrss-prose pre code,
+.rss-prose pre code {
+  background: transparent;
+  padding: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.xrss-prose ul,
+.xrss-prose ol,
+.rss-prose ul,
+.rss-prose ol {
+  padding-left: 1.4rem;
+}
+.xrss-prose ul,
+.rss-prose ul { list-style-type: disc; }
+.xrss-prose ol,
+.rss-prose ol { list-style-type: decimal; }
+.xrss-prose li + li,
+.rss-prose li + li {
+  margin-top: 0.25em;
+}
+.xrss-prose hr,
+.rss-prose hr {
+  border: 0;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  margin: 1.5rem 0;
+}
+
+/* Bionic Reading lead emphasis */
+.xrss-prose .bionic-lead,
+.rss-prose .bionic-lead {
+  font-weight: 700;
+}
+
+/* MD3 Reading Tables with isolated horizontal scrolling */
+.xrss-prose .xrss-table-wrap,
+.rss-prose .xrss-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  margin: 1.25rem 0;
+  border-radius: var(--radius-corner-md);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
+  background: var(--md-sys-color-surface-container-lowest);
+}
+.xrss-prose .xrss-table-wrap::-webkit-scrollbar,
+.rss-prose .xrss-table-wrap::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.xrss-prose table,
+.rss-prose table {
+  width: 100%;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9em;
+  line-height: 1.55;
+  margin: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.xrss-prose thead th,
+.rss-prose thead th,
+.xrss-prose tr:first-child > th,
+.rss-prose tr:first-child > th {
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
+  white-space: nowrap;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent);
+}
+.xrss-prose th,
+.xrss-prose td,
+.rss-prose th,
+.rss-prose td {
+  padding: 0.625rem 0.9rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.xrss-prose th + th,
+.xrss-prose td + td,
+.xrss-prose th + td,
+.xrss-prose td + th,
+.rss-prose th + th,
+.rss-prose td + td,
+.rss-prose th + td,
+.rss-prose td + th {
+  border-left: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
+}
+.xrss-prose tbody tr:nth-child(even) td,
+.rss-prose tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-low) 70%, transparent);
+}
+.xrss-prose tbody tr:hover td,
+.rss-prose tbody tr:hover td {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent);
+}
+.xrss-prose tbody tr:last-child td,
+.xrss-prose tbody tr:last-child th,
+.rss-prose tbody tr:last-child td,
+.rss-prose tbody tr:last-child th {
+  border-bottom: none;
+}
+.xrss-prose td > p:first-child,
+.xrss-prose th > p:first-child,
+.rss-prose td > p:first-child,
+.rss-prose th > p:first-child {
+  margin-top: 0;
+}
+.xrss-prose td > p:last-child,
+.xrss-prose th > p:last-child,
+.rss-prose td > p:last-child,
+.rss-prose th > p:last-child {
+  margin-bottom: 0;
+}
+.xrss-prose table img,
+.rss-prose table img {
+  margin: 0.25rem 0;
+  display: inline-block;
+}
+.xrss-prose table a:not(.xrss-link-media),
+.rss-prose table a:not(.xrss-link-media) {
+  overflow-wrap: break-word;
+  word-break: normal;
+  padding: 0;
+  margin: 0;
+}
+.xrss-prose .xrss-col-compact,
+.rss-prose .xrss-col-compact {
+  white-space: nowrap;
+}
+.xrss-prose .xrss-col-medium,
+.rss-prose .xrss-col-medium {
+  min-width: 8.5rem;
+}
+.xrss-prose .xrss-col-wide,
+.rss-prose .xrss-col-wide {
+  min-width: 14rem;
+}

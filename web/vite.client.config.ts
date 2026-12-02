@@ -1,6 +1,6 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
-import { createSharedAlias, createSharedPlugins, matchVueVendorChunk } from './vite.shared.ts'
+import { createSharedAlias, createSharedPlugins, matchVendorChunk } from './vite.shared.ts'
 
 export default defineConfig({
   plugins: createSharedPlugins(),
@@ -15,7 +15,7 @@ export default defineConfig({
       input: fileURLToPath(new URL('./client.html', import.meta.url)),
       output: {
         manualChunks(id) {
-          return matchVueVendorChunk(id)
+          return matchVendorChunk(id)
         },
       },
     },

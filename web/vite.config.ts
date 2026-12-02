@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite'
-import { createSharedAlias, createSharedPlugins, matchVueVendorChunk } from './vite.shared.ts'
+import { createSharedAlias, createSharedPlugins, matchVendorChunk } from './vite.shared.ts'
 
 export default defineConfig({
   plugins: createSharedPlugins(),
@@ -13,7 +13,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          return matchVueVendorChunk(id)
+          return matchVendorChunk(id)
         },
       },
     },
