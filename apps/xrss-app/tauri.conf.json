@@ -5,7 +5,7 @@
   "identifier": "app.xrss.client",
   "build": {
     "beforeBuildCommand": "pnpm --dir ../../web run build:client",
-    "frontendDist": "fallback-dist"
+    "frontendDist": "../../web/dist-client"
   },
   "app": {
     "withGlobalTauri": false,
@@ -13,6 +13,7 @@
       {
         "label": "main",
         "title": "XRSS",
+        "url": "client.html",
         "width": 1280,
         "height": 840,
         "minWidth": 390,
@@ -23,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' http://127.0.0.1:* http://localhost:*; script-src 'self' http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' http://127.0.0.1:* http://localhost:*; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; font-src 'self' data: http://127.0.0.1:* http://localhost:*; connect-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "csp": "default-src 'self' tauri: http://tauri.localhost https://tauri.localhost; script-src 'self' tauri: http://tauri.localhost https://tauri.localhost; style-src 'self' 'unsafe-inline' tauri: http://tauri.localhost https://tauri.localhost; img-src 'self' xrss: http://xrss.localhost https://xrss.localhost data: blob: https: http:; media-src 'self' xrss: http://xrss.localhost https://xrss.localhost data: blob: https: http:; font-src 'self' xrss: http://xrss.localhost https://xrss.localhost data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost xrss: http://xrss.localhost https://xrss.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {

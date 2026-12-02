@@ -33,6 +33,7 @@ use crate::accounts::{
     LOCAL_ACCOUNT_ID,
 };
 use crate::app_icon::{AppIconStore, AppIconVariant, IconApplier};
+use crate::cache::{AccountCacheSnapshot, AccountCacheStore, CachedEntryPage, entries_scope_key};
 use crate::host_fonts::{HostFontsBridge, HostSystemFontSource};
 use crate::sync_client::{
     ClientCategory, ClientEntry, ClientEntryFilter, ClientEntryPage, ClientFeed, ClientSidebar,
@@ -56,6 +57,7 @@ pub struct ClientGatewayState {
     pub host_fonts: HostFontsBridge,
     pub preferences_path: PathBuf,
     pub preferences: Arc<tokio::sync::RwLock<serde_json::Map<String, Value>>>,
+    pub cache: AccountCacheStore,
     pub local_rss: RssService,
     pub local_user_id: i64,
     pub remote: RemoteSyncClient,
@@ -124,6 +126,7 @@ pub async fn build_state(
         .and_then(|bytes| serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes).ok())
         .unwrap_or_default();
     let preferences = Arc::new(tokio::sync::RwLock::new(initial_prefs));
+    let cache = AccountCacheStore::open(data_dir.join("cache"));
 
     let local_db_url = format!("sqlite:{}", data_dir.join("local.db").display());
     let db = connect_and_init(&local_db_url).await?;
@@ -152,6 +155,7 @@ pub async fn build_state(
         host_fonts,
         preferences_path,
         preferences,
+        cache,
         local_rss,
         local_user_id: local_user.id,
         remote,
@@ -164,6 +168,7 @@ pub async fn build_state(
 pub fn build_router(state: ClientGatewayState) -> Router {
     let api = Router::new()
         .route("/health", get(health_handler))
+        .route("/bootstrap", get(bootstrap_handler))
         .route(
             "/preferences",
             get(get_preferences_handler).put(put_preferences_handler),
@@ -173,6 +178,10 @@ pub fn build_router(state: ClientGatewayState) -> Router {
             "/custom-fonts",
             get(list_custom_fonts_handler)
                 .post(upload_custom_font_handler.layer(DefaultBodyLimit::max(34 * 1024 * 1024))),
+        )
+        .route(
+            "/custom-fonts/base64",
+            post(upload_custom_font_base64_handler.layer(DefaultBodyLimit::max(50 * 1024 * 1024))),
         )
         .route(
             "/custom-fonts/{font_id}",
@@ -191,6 +200,7 @@ pub fn build_router(state: ClientGatewayState) -> Router {
             "/accounts/{account_id}",
             put(update_account_handler).delete(delete_account_handler),
         )
+        .route("/accounts/{account_id}/cache", get(account_cache_handler))
         .route("/accounts/{account_id}/sidebar", get(sidebar_handler))
         .route("/accounts/{account_id}/entries", get(list_entries_handler))
         .route(
@@ -383,6 +393,94 @@ async fn health_handler(State(state): State<ClientGatewayState>) -> Json<Value> 
         "version": env!("CARGO_PKG_VERSION"),
         "host_system_fonts": host_system_fonts,
     }))
+}
+
+async fn local_snapshot(state: &ClientGatewayState) -> AccountCacheSnapshot {
+    let sidebar = local_sidebar(state).await.ok();
+    let mut entries = HashMap::new();
+    let default_filter = ClientEntryFilter {
+        status: Some("unread".to_string()),
+        starred: None,
+        feed_id: None,
+        category_id: None,
+        search: None,
+        limit: Some(50),
+        offset: Some(0),
+    };
+    if let Ok(page) = local_entries_page(state, &default_filter).await {
+        entries.insert(
+            "unread||".to_string(),
+            CachedEntryPage {
+                total: page.total,
+                entries: page.entries,
+                updated_at: 0,
+            },
+        );
+    }
+    AccountCacheSnapshot {
+        sidebar,
+        sidebar_updated_at: 0,
+        entries,
+    }
+}
+
+async fn bootstrap_handler(State(state): State<ClientGatewayState>) -> Json<Value> {
+    let (accounts, prefs, host_system_fonts) = tokio::join!(
+        state.accounts.list_public(),
+        async { state.preferences.read().await.clone() },
+        state.host_fonts.query_font_dtos(),
+    );
+
+    let preferred_id = prefs
+        .get("active_account_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let active_account_id = preferred_id
+        .filter(|id| accounts.iter().any(|a| a.id == *id))
+        .or_else(|| accounts.first().map(|a| a.id.clone()))
+        .unwrap_or_else(|| LOCAL_ACCOUNT_ID.to_string());
+
+    let snapshot = if active_account_id == LOCAL_ACCOUNT_ID {
+        local_snapshot(&state).await
+    } else {
+        state.cache.load_snapshot(&active_account_id).await
+    };
+
+    Json(json!({
+        "status": "ok",
+        "mode": "tauri-standalone",
+        "version": env!("CARGO_PKG_VERSION"),
+        "host_system_fonts": host_system_fonts,
+        "preferences": Value::Object(prefs),
+        "app_icon": state.app_icon.current().as_str(),
+        "accounts": accounts,
+        "active_account_id": active_account_id,
+        "cached_sidebar": snapshot.sidebar,
+        "cached_entries": snapshot.entries,
+    }))
+}
+
+async fn account_cache_handler(
+    State(state): State<ClientGatewayState>,
+    AxumPath(account_id): AxumPath<String>,
+) -> Response {
+    let acc = match resolve_account(&state, &account_id).await {
+        Ok(a) => a,
+        Err(r) => return *r,
+    };
+    let snapshot = if acc.kind == AccountKind::Local {
+        local_snapshot(&state).await
+    } else {
+        state.cache.load_snapshot(&account_id).await
+    };
+    Json(json!({
+        "sidebar": snapshot.sidebar,
+        "entries": snapshot.entries,
+    }))
+    .into_response()
 }
 
 async fn host_font_file_handler(
@@ -768,6 +866,64 @@ async fn upload_custom_font_handler(
     }
 }
 
+#[derive(Deserialize)]
+struct UploadFontBase64Payload {
+    filename: String,
+    name: Option<String>,
+    data_base64: String,
+}
+
+async fn upload_custom_font_base64_handler(
+    State(state): State<ClientGatewayState>,
+    Json(body): Json<UploadFontBase64Payload>,
+) -> Response {
+    let bytes = match BASE64_STANDARD.decode(body.data_base64.trim().as_bytes()) {
+        Ok(b) => b,
+        Err(e) => return err_resp(StatusCode::BAD_REQUEST, format!("invalid base64: {e}")),
+    };
+    let custom_name = body
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match state
+        .custom_fonts
+        .add(
+            if body.filename.trim().is_empty() {
+                "font.ttf"
+            } else {
+                body.filename.trim()
+            },
+            custom_name,
+            &bytes,
+        )
+        .await
+    {
+        Ok(f) => {
+            let css_format = match f.format {
+                xrss_core::infra::fonts::FontFormat::Woff2 => "woff2",
+                xrss_core::infra::fonts::FontFormat::Woff => "woff",
+                xrss_core::infra::fonts::FontFormat::Otf => "opentype",
+                xrss_core::infra::fonts::FontFormat::Ttf => "truetype",
+            };
+            (
+                StatusCode::CREATED,
+                Json(json!({
+                    "id": f.id,
+                    "name": f.name,
+                    "file_name": f.file_name,
+                    "format": f.format,
+                    "css_format": css_format,
+                    "size_bytes": f.size_bytes,
+                    "url": format!("/_app/fonts/custom/{}", f.id),
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
 async fn custom_font_file_handler(
     State(state): State<ClientGatewayState>,
     AxumPath(font_id): AxumPath<String>,
@@ -924,7 +1080,10 @@ async fn delete_account_handler(
     AxumPath(account_id): AxumPath<String>,
 ) -> Response {
     match state.accounts.remove(&account_id).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(true) => {
+            state.cache.delete_account(&account_id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(false) => err_resp(StatusCode::NOT_FOUND, "account not found"),
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
@@ -945,7 +1104,10 @@ async fn sidebar_handler(
         };
     }
     match state.remote.sidebar(&acc).await {
-        Ok(sb) => Json(json!(sb)).into_response(),
+        Ok(sb) => {
+            state.cache.save_sidebar(&account_id, sb.clone()).await;
+            Json(json!(sb)).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1016,6 +1178,65 @@ async fn local_sidebar(state: &ClientGatewayState) -> anyhow::Result<ClientSideb
     })
 }
 
+async fn local_entries_page(
+    state: &ClientGatewayState,
+    filter: &ClientEntryFilter,
+) -> Result<ClientEntryPage, (StatusCode, String)> {
+    let status = match filter.status.as_deref().filter(|s| !s.is_empty()) {
+        Some(s) => match EntryStatus::parse(s) {
+            Ok(parsed) => Some(parsed),
+            Err(e) => return Err((StatusCode::BAD_REQUEST, e.to_string())),
+        },
+        None => None,
+    };
+    let query = EntryQuery {
+        status,
+        starred: filter.starred,
+        feed_id: filter
+            .feed_id
+            .as_deref()
+            .and_then(|s| s.parse::<i64>().ok()),
+        category_id: filter
+            .category_id
+            .as_deref()
+            .and_then(|s| s.parse::<i64>().ok()),
+        search: filter.search.clone(),
+        limit: filter.limit.or(Some(50)),
+        offset: filter.offset,
+        ..Default::default()
+    };
+    let page = state
+        .local_rss
+        .query_entries(state.local_user_id, &query)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let entries: Vec<ClientEntry> = page
+        .entries
+        .into_iter()
+        .map(|ewf| ClientEntry {
+            id: ewf.entry.id.to_string(),
+            feed_id: ewf.feed.id.to_string(),
+            feed_title: ewf.feed.title,
+            feed_icon_url: ewf.feed.icon_id.map(|id| format!("/_app/icons/{id}")),
+            category_id: ewf.feed.category_id.to_string(),
+            category_title: ewf.feed.category_title,
+            title: ewf.entry.title,
+            url: ewf.entry.url,
+            author: ewf.entry.author,
+            content: ewf.entry.content,
+            published_at: ewf.entry.published_at.to_string(),
+            status: ewf.entry.status.as_str().to_string(),
+            starred: ewf.entry.starred,
+            reading_time: ewf.entry.reading_time,
+        })
+        .collect();
+    Ok(ClientEntryPage {
+        total: page.total,
+        entries,
+    })
+}
+
 async fn list_entries_handler(
     State(state): State<ClientGatewayState>,
     AxumPath(account_id): AxumPath<String>,
@@ -1026,67 +1247,22 @@ async fn list_entries_handler(
         Err(r) => return *r,
     };
     if acc.kind == AccountKind::Local {
-        let status = match filter.status.as_deref().filter(|s| !s.is_empty()) {
-            Some(s) => match EntryStatus::parse(s) {
-                Ok(parsed) => Some(parsed),
-                Err(e) => return err_resp(StatusCode::BAD_REQUEST, e),
-            },
-            None => None,
-        };
-        let query = EntryQuery {
-            status,
-            starred: filter.starred,
-            feed_id: filter
-                .feed_id
-                .as_deref()
-                .and_then(|s| s.parse::<i64>().ok()),
-            category_id: filter
-                .category_id
-                .as_deref()
-                .and_then(|s| s.parse::<i64>().ok()),
-            search: filter.search,
-            limit: filter.limit.or(Some(50)),
-            offset: filter.offset,
-            ..Default::default()
-        };
-        return match state
-            .local_rss
-            .query_entries(state.local_user_id, &query)
-            .await
-        {
-            Ok(page) => {
-                let entries: Vec<ClientEntry> = page
-                    .entries
-                    .into_iter()
-                    .map(|ewf| ClientEntry {
-                        id: ewf.entry.id.to_string(),
-                        feed_id: ewf.feed.id.to_string(),
-                        feed_title: ewf.feed.title,
-                        feed_icon_url: ewf.feed.icon_id.map(|id| format!("/_app/icons/{id}")),
-                        category_id: ewf.feed.category_id.to_string(),
-                        category_title: ewf.feed.category_title,
-                        title: ewf.entry.title,
-                        url: ewf.entry.url,
-                        author: ewf.entry.author,
-                        content: ewf.entry.content,
-                        published_at: ewf.entry.published_at.to_string(),
-                        status: ewf.entry.status.as_str().to_string(),
-                        starred: ewf.entry.starred,
-                        reading_time: ewf.entry.reading_time,
-                    })
-                    .collect();
-                Json(json!(ClientEntryPage {
-                    total: page.total,
-                    entries,
-                }))
-                .into_response()
-            }
-            Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
+        return match local_entries_page(&state, &filter).await {
+            Ok(page) => Json(json!(page)).into_response(),
+            Err((status, msg)) => err_resp(status, msg),
         };
     }
 
     match state.remote.list_entries(&acc, &filter).await {
-        Ok(page) => Json(json!(page)).into_response(),
+        Ok(page) => {
+            if let Some(scope_key) = entries_scope_key(&filter) {
+                state
+                    .cache
+                    .save_entries(&account_id, scope_key, page.clone())
+                    .await;
+            }
+            Json(json!(page)).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1127,7 +1303,13 @@ async fn set_entry_status_handler(
         .set_entry_status(&acc, &body.entry_id, &body.status)
         .await
     {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            state
+                .cache
+                .patch_entry_status(&account_id, &body.entry_id, &body.status)
+                .await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1165,7 +1347,13 @@ async fn set_entry_star_handler(
         .set_entry_starred(&acc, &body.entry_id, body.starred)
         .await
     {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            state
+                .cache
+                .patch_entry_star(&account_id, &body.entry_id, body.starred)
+                .await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1208,11 +1396,17 @@ async fn fetch_content_handler(
         .fetch_full_content(&acc, &body.entry_id, &body.url)
         .await
     {
-        Ok((content, reading_time)) => Json(json!({
-            "content": content,
-            "reading_time": reading_time,
-        }))
-        .into_response(),
+        Ok((content, reading_time)) => {
+            state
+                .cache
+                .patch_entry_content(&account_id, &body.entry_id, &content, reading_time)
+                .await;
+            Json(json!({
+                "content": content,
+                "reading_time": reading_time,
+            }))
+            .into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1252,7 +1446,10 @@ async fn mark_all_read_handler(
         .mark_all_read(&acc, body.feed_id.as_deref(), body.category_id.as_deref())
         .await
     {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Ok(()) => {
+            state.cache.invalidate_account(&account_id).await;
+            Json(json!({ "ok": true })).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1342,7 +1539,10 @@ async fn create_feed_handler(
         )
         .await
     {
-        Ok(()) => (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response(),
+        Ok(()) => {
+            state.cache.invalidate_account(&account_id).await;
+            (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1408,7 +1608,10 @@ async fn update_feed_handler(
         )
         .await
     {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Ok(()) => {
+            state.cache.invalidate_account(&account_id).await;
+            Json(json!({ "ok": true })).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1454,7 +1657,10 @@ async fn delete_feed_handler(
         };
     }
     match state.remote.delete_feed(&acc, &feed_id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            state.cache.invalidate_account(&account_id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1488,11 +1694,14 @@ async fn create_category_handler(
         };
     }
     match state.remote.create_category(&acc, &body.title).await {
-        Ok((id, title)) => (
-            StatusCode::CREATED,
-            Json(json!({ "id": id, "title": title })),
-        )
-            .into_response(),
+        Ok((id, title)) => {
+            state.cache.invalidate_account(&account_id).await;
+            (
+                StatusCode::CREATED,
+                Json(json!({ "id": id, "title": title })),
+            )
+                .into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1526,7 +1735,10 @@ async fn update_category_handler(
         .update_category(&acc, &category_id, &body.title)
         .await
     {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Ok(()) => {
+            state.cache.invalidate_account(&account_id).await;
+            Json(json!({ "ok": true })).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }
@@ -1553,7 +1765,10 @@ async fn delete_category_handler(
         };
     }
     match state.remote.delete_category(&acc, &category_id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            state.cache.invalidate_account(&account_id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
     }
 }

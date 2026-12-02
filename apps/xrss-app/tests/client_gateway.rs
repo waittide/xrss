@@ -567,5 +567,71 @@ async fn client_gateway_supports_local_miniflux_fever_and_greader_accounts() {
         sample_ttf.as_slice()
     );
 
+    // 8. Persistent disk snapshot cache across full app restart (in-process router, zero remote calls)
+    let _ = http
+        .put(format!("{base}/_app/api/preferences"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .json(&json!({ "active_account_id": mf_id }))
+        .send()
+        .await
+        .unwrap();
+
+    // Populate remote sidebar & unread entries into disk cache
+    let _ = http
+        .get(format!("{base}/_app/api/accounts/{mf_id}/sidebar"))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap();
+    let _ = http
+        .get(format!(
+            "{base}/_app/api/accounts/{mf_id}/entries?status=unread&limit=50&offset=0"
+        ))
+        .header(APP_LAUNCH_TOKEN_HEADER, &launch_token)
+        .send()
+        .await
+        .unwrap();
+
+    // Shut down the first gateway instance completely (simulating app exit)
     gw.shutdown();
+
+    // Start a fresh in-process router on the same data_dir (no TCP port, zero remote calls!)
+    let restarted_state =
+        xrss_app_lib::gateway::build_state(client_dir.path().to_path_buf(), None, None, true, None)
+            .await
+            .unwrap();
+    let restarted_router = xrss_app_lib::gateway::build_router(restarted_state);
+
+    let boot_req = axum::http::Request::builder()
+        .method("GET")
+        .uri("/_app/api/bootstrap")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let boot_resp = tower::ServiceExt::oneshot(restarted_router.clone(), boot_req)
+        .await
+        .unwrap();
+    assert_eq!(boot_resp.status(), StatusCode::OK);
+    let boot_bytes = axum::body::to_bytes(boot_resp.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    let boot: Value = serde_json::from_slice(&boot_bytes).unwrap();
+    assert_eq!(boot["active_account_id"], mf_id);
+    assert_eq!(boot["cached_sidebar"]["feeds"].as_array().unwrap().len(), 1);
+    assert!(boot["cached_entries"].get("unread||").is_some());
+
+    // Account cache endpoint returns the exact persisted remote snapshot too
+    let cache_req = axum::http::Request::builder()
+        .method("GET")
+        .uri(format!("/_app/api/accounts/{mf_id}/cache"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let cache_resp = tower::ServiceExt::oneshot(restarted_router, cache_req)
+        .await
+        .unwrap();
+    assert_eq!(cache_resp.status(), StatusCode::OK);
+    let cache_bytes = axum::body::to_bytes(cache_resp.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    let cache_json: Value = serde_json::from_slice(&cache_bytes).unwrap();
+    assert_eq!(cache_json["sidebar"]["feeds"].as_array().unwrap().len(), 1);
 }
