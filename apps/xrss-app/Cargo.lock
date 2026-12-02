@@ -7934,7 +7934,7 @@ dependencies = [
 
 [[package]]
 name = "xrss"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "axum",
@@ -7955,7 +7955,7 @@ dependencies = [
 
 [[package]]
 name = "xrss-app"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
@@ -7990,7 +7990,7 @@ dependencies = [
 
 [[package]]
 name = "xrss-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "ammonia",
  "argon2",
