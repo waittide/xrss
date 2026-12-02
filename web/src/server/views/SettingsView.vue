@@ -31,16 +31,7 @@ import {
 } from '@/client/stores/client'
 import { applyBionicReading } from '@/client/utils/reading'
 import AppearancePanel from '@/components/AppearancePanel.vue'
-import {
-  MdButton,
-  MdCard,
-  MdDialog,
-  MdIconButton,
-  MdSelect,
-  MdSlider,
-  MdSwitch,
-  MdTextField,
-} from '@/components/ui'
+import { MdSelect, MdTextField } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -209,6 +200,15 @@ const overview = ref<SystemOverviewDto | null>(null)
 
 const origin = computed(() => (typeof window !== 'undefined' ? window.location.origin : ''))
 
+function readSliderNum(ev: Event, fallback: number): number {
+  const v = Number((ev.target as { value?: number }).value)
+  return Number.isFinite(v) ? v : fallback
+}
+
+function readChecked(ev: Event): boolean {
+  return Boolean((ev.target as { checked?: boolean }).checked)
+}
+
 async function loadData(): Promise<void> {
   const tasks: Promise<void>[] = [
     apiRequest<ApiKeyDto[]>('/api/v1/api-keys').then((res) => {
@@ -343,8 +343,7 @@ async function copyText(text: string): Promise<void> {
 </script>
 
 <template>
-  <div class="h-dvh w-full flex flex-col md:flex-row overflow-hidden bg-surface text-on-surface select-text">
-    <!-- Persistent Desktop Left Filter Rail (Option A) -->
+  <div class="settings-shell">
     <DesktopFilterRail
       :settings-open="true"
       @select-filter="handleRailFilter"
@@ -352,440 +351,1027 @@ async function copyText(text: string): Promise<void> {
       @toggle-settings="router.push({ name: 'home' })"
     />
 
-    <section class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-      <!-- Compact Top App Bar (< md only; Expanded >= 840px uses persistent left rail) -->
-      <header
-        class="flex md:hidden items-center justify-between gap-2 min-h-14 px-3 pt-[calc(0.25rem+var(--safe-area-top))] shrink-0 select-none transition-colors duration-150"
-        :class="isScrolled ? 'bg-surface-container' : 'bg-surface'"
-      >
-        <div class="flex items-center gap-1.5 min-w-0">
-          <MdIconButton
+    <section class="settings-main">
+      <header class="compact-header" :class="{ 'is-scrolled': isScrolled }">
+        <div class="compact-header-inner">
+          <m3e-icon-button
             :title="t('common.back')"
+            :aria-label="t('common.back')"
             @click="handleTopBack"
           >
-            <LuArrowLeft class="size-5" />
-          </MdIconButton>
-          <span class="text-title-large font-medium text-on-surface truncate">
+            <LuArrowLeft class="icon-md" />
+          </m3e-icon-button>
+          <span class="md-title-large compact-title">
             {{ mobileShowDetail ? t(activeSectionDef.labelKey) : t('settings.title') }}
           </span>
         </div>
       </header>
 
-      <!-- Scrollable Content Container -->
-      <div
-        class="flex-1 min-h-0 overflow-y-auto px-4 pb-[max(2rem,var(--safe-area-bottom))] pt-2 md:pt-[calc(1.5rem+var(--safe-area-top))] sm:px-6 lg:px-8"
-        @scroll.capture="onContentScroll"
-      >
-        <div class="w-full max-w-6xl mx-auto">
-          <!-- MD3 Single-Level List-Detail Grid -->
-          <div class="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[224px_minmax(0,1fr)] md:gap-7 lg:gap-8">
-          <!-- Left List Pane -->
-          <nav
-            :aria-label="t('settings.title')"
-            class="md:sticky md:top-2 md:self-start select-none"
-            :class="mobileShowDetail ? 'hidden md:block' : 'block'"
-          >
-            <!-- Mobile Spliced Group (< 840px) -->
-            <div class="divide-y divide-outline-variant/25 overflow-hidden rounded-corner-xl bg-surface-container-low md:hidden">
-              <button
-                v-for="item in visibleSections"
-                :key="`mobile-${item.id}`"
-                type="button"
-                class="flex h-13 w-full cursor-pointer items-center gap-3 px-4 text-left transition-colors text-on-surface hover:bg-surface-container"
-                @click="selectSection(item.id)"
-              >
-                <component
-                  :is="item.icon"
-                  class="size-5 shrink-0 text-primary"
-                  aria-hidden="true"
-                />
-                <span class="text-body-large min-w-0 flex-1 truncate">
-                  {{ t(item.labelKey) }}
-                </span>
-                <LuChevronRight class="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-              </button>
-            </div>
+      <div class="settings-scroll" @scroll.capture="onContentScroll">
+        <div class="settings-container">
+          <div class="settings-layout">
+            <!-- Left Navigation -->
+            <nav
+              :aria-label="t('settings.title')"
+              class="settings-nav"
+              :class="{ 'is-hidden-compact': mobileShowDetail }"
+            >
+              <div class="compact-nav-list">
+                <button
+                  v-for="item in visibleSections"
+                  :key="`mobile-${item.id}`"
+                  type="button"
+                  class="compact-nav-row"
+                  @click="selectSection(item.id)"
+                >
+                  <component :is="item.icon" class="icon-md is-primary" aria-hidden="true" />
+                  <span class="md-body-large nav-label">{{ t(item.labelKey) }}</span>
+                  <LuChevronRight class="icon-sm nav-arrow" aria-hidden="true" />
+                </button>
+              </div>
 
-            <!-- Desktop Vertical Rail (>= 840px) -->
-            <div class="hidden flex-col gap-1 md:flex">
-              <button
-                v-for="item in visibleSections"
-                :key="item.id"
-                type="button"
-                :aria-current="activeSection === item.id ? 'page' : undefined"
-                class="flex h-11 w-full cursor-pointer items-center gap-3 rounded-corner-full px-4 text-left text-label-large transition-colors"
-                :class="
-                  activeSection === item.id
-                    ? 'bg-secondary-container font-medium text-on-secondary-container'
-                    : 'text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
-                "
-                @click="selectSection(item.id)"
-              >
-                <component :is="item.icon" class="size-4.5 shrink-0" />
-                <span class="truncate">{{ t(item.labelKey) }}</span>
-              </button>
-            </div>
-          </nav>
+              <div class="expanded-nav-list">
+                <button
+                  v-for="item in visibleSections"
+                  :key="item.id"
+                  type="button"
+                  :aria-current="activeSection === item.id ? 'page' : undefined"
+                  class="expanded-nav-btn md-label-large"
+                  :class="{ 'is-active': activeSection === item.id }"
+                  @click="selectSection(item.id)"
+                >
+                  <component :is="item.icon" class="icon-sm" />
+                  <span class="nav-label">{{ t(item.labelKey) }}</span>
+                </button>
+              </div>
+            </nav>
 
-          <!-- Right Detail Pane -->
-          <div
-            class="min-w-0 flex-col gap-4"
-            :class="mobileShowDetail ? 'flex' : 'hidden md:flex'"
-          >
-            <!-- Appearance Section -->
-            <AppearancePanel v-if="activeSection === 'appearance'" />
+            <!-- Right Detail Pane -->
+            <div class="settings-detail" :class="{ 'is-visible-compact': mobileShowDetail }">
+              <AppearancePanel v-if="activeSection === 'appearance'" />
 
-            <!-- Reading Section -->
-            <div v-else-if="activeSection === 'reading'" class="flex flex-col gap-4">
-              <MdCard
-                variant="filled"
-                padding="lg"
-                class="rounded-corner-xl border border-outline-variant/40 bg-surface-container-low"
-              >
-                <div class="text-label-medium text-primary mb-2">实时预览</div>
-                <div :style="previewStyle" class="flex flex-col gap-3 text-on-surface">
-                  <h3 class="text-[1.25em] font-semibold leading-snug">阅读排版预览</h3>
-                  <!-- eslint-disable-next-line vue/no-v-html -->
-                  <div class="text-on-surface/90" v-html="previewBodyHtml" />
-                  <div
-                    class="w-full h-24 overflow-hidden bg-gradient-to-br from-primary-container via-secondary-container to-tertiary-container/80 flex items-end justify-between px-4 py-3 border border-outline-variant/25 transition-[border-radius] duration-150"
-                    :style="{ borderRadius: `${client.readerPrefs.imageBorderRadius}px` }"
-                  >
-                    <span class="text-label-medium text-on-primary-container/90 font-medium">
-                      正文图片圆角预览
-                    </span>
-                    <span class="text-label-small text-on-primary-container/75">
-                      {{ client.readerPrefs.imageBorderRadius }}px
-                    </span>
-                  </div>
-                </div>
-              </MdCard>
-
-              <MdCard variant="filled" padding="lg" class="flex flex-col gap-5">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <MdSelect
-                    :model-value="client.readerPrefs.fontFamily"
-                    label="正文字体"
-                    searchable
-                    :search-placeholder="t('settings.searchFonts')"
-                    :options="fontOptions"
-                    @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
-                  />
-
-                  <MdSelect
-                    :model-value="client.readerPrefs.maxWidth"
-                    label="栏宽"
-                    :options="widthOptions"
-                    @update:model-value="(v) => (client.readerPrefs.maxWidth = v as ReaderWidth)"
-                  />
-                </div>
-
-                <MdSlider
-                  :model-value="client.readerPrefs.fontSize"
-                  label="字号"
-                  :value-label="`${client.readerPrefs.fontSize}px`"
-                  :min="14"
-                  :max="24"
-                  :step="1"
-                  @update:model-value="(v) => (client.readerPrefs.fontSize = v)"
-                />
-
-                <MdSlider
-                  :model-value="client.readerPrefs.lineHeight"
-                  label="行高"
-                  :value-label="client.readerPrefs.lineHeight.toFixed(1)"
-                  :min="1.4"
-                  :max="2.2"
-                  :step="0.1"
-                  @update:model-value="(v) => (client.readerPrefs.lineHeight = v)"
-                />
-
-                <MdSlider
-                  :model-value="client.readerPrefs.imageBorderRadius"
-                  label="图片圆角"
-                  :value-label="`${client.readerPrefs.imageBorderRadius}px`"
-                  :min="0"
-                  :max="32"
-                  :step="2"
-                  @update:model-value="(v) => (client.readerPrefs.imageBorderRadius = v)"
-                />
-
-                <div class="flex flex-col gap-3 pt-2 border-t border-outline-variant/30">
-                  <MdSwitch
-                    :model-value="client.readerPrefs.bionicReading"
-                    label="仿生阅读"
-                    description="自动加粗英文词首字母以提升扫读速度"
-                    @update:model-value="(v) => (client.readerPrefs.bionicReading = v)"
-                  />
-                  <MdSwitch
-                    :model-value="client.readerPrefs.showThumbnails"
-                    label="文章列表缩略图"
-                    description="在文章流卡片右侧显示首图预览"
-                    @update:model-value="(v) => (client.readerPrefs.showThumbnails = v)"
-                  />
-                  <MdSwitch
-                    :model-value="client.readerPrefs.markReadOnOpen"
-                    label="打开文章时自动标记已读"
-                    @update:model-value="(v) => (client.readerPrefs.markReadOnOpen = v)"
-                  />
-                </div>
-              </MdCard>
-            </div>
-
-            <!-- Plugins Section -->
-            <PluginsView v-else-if="activeSection === 'plugins'" embedded />
-
-            <!-- OPML Section -->
-            <OpmlView v-else-if="activeSection === 'opml'" embedded />
-
-            <!-- Open Protocols Section -->
-            <div v-else-if="activeSection === 'protocols'" class="flex flex-col gap-4">
-              <MdCard variant="filled" padding="lg" class="flex flex-col gap-3">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-title-medium text-on-surface">XRSS</h3>
-                  <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
-                    Active
-                  </span>
-                </div>
-                <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0">
-                  <code :title="origin" class="text-body-small text-on-surface truncate flex-1 min-w-0">{{ origin }}</code>
-                  <MdIconButton class="shrink-0" :title="t('settings.copy')" @click="copyText(origin)">
-                    <LuCopy class="size-4" />
-                  </MdIconButton>
-                </div>
-
-                <!-- Merged API Keys section -->
-                <div class="border-t border-outline-variant/40 pt-3 mt-1 flex flex-col gap-2.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-title-small text-on-surface">{{ t('settings.tabApiKeys') }}</span>
-                    <MdButton variant="tonal" size="sm" @click="openCreateApiKey">
-                      <LuPlus class="size-4" />
-                      <span>{{ t('settings.createApiKey') }}</span>
-                    </MdButton>
-                  </div>
-
-                  <div v-if="apiKeys.length" class="flex flex-col gap-2">
-                    <div
-                      v-for="key in apiKeys"
-                      :key="key.id"
-                      class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0"
-                    >
-                      <span
-                        v-if="key.description.trim()"
-                        :title="key.description"
-                        class="px-2 py-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small font-medium shrink-0 max-w-28 truncate"
+              <!-- Reading -->
+              <div v-else-if="activeSection === 'reading'" class="detail-stack">
+                <m3e-card variant="outlined" class="settings-card">
+                  <div slot="content" class="card-stack">
+                    <div class="md-label-medium is-primary">实时预览</div>
+                    <div :style="previewStyle" class="preview-box">
+                      <h3 class="preview-heading">阅读排版预览</h3>
+                      <!-- eslint-disable-next-line vue/no-v-html -->
+                      <div class="preview-body" v-html="previewBodyHtml" />
+                      <div
+                        class="preview-image-demo"
+                        :style="{ borderRadius: `${client.readerPrefs.imageBorderRadius}px` }"
                       >
-                        {{ key.description }}
-                      </span>
+                        <span class="md-label-medium preview-img-label">正文图片圆角预览</span>
+                        <span class="md-label-small preview-img-val">
+                          {{ client.readerPrefs.imageBorderRadius }}px
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </m3e-card>
+
+                <m3e-card variant="filled" class="settings-card">
+                  <div slot="content" class="card-stack">
+                    <div class="grid-2">
+                      <MdSelect
+                        :model-value="client.readerPrefs.fontFamily"
+                        label="正文字体"
+                        searchable
+                        :search-placeholder="t('settings.searchFonts')"
+                        :options="fontOptions"
+                        @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
+                      />
+                      <MdSelect
+                        :model-value="client.readerPrefs.maxWidth"
+                        label="栏宽"
+                        :options="widthOptions"
+                        @update:model-value="(v) => (client.readerPrefs.maxWidth = v as ReaderWidth)"
+                      />
+                    </div>
+
+                    <div class="slider-group">
+                      <div class="slider-header md-label-large">
+                        <span class="slider-label">字号</span>
+                        <span class="slider-val">{{ client.readerPrefs.fontSize }}px</span>
+                      </div>
+                      <m3e-slider min="14" max="24" step="1" labelled size="small" class="full-slider">
+                        <m3e-slider-thumb
+                          aria-label="字号"
+                          :value="client.readerPrefs.fontSize"
+                          @input="(e: Event) => (client.readerPrefs.fontSize = readSliderNum(e, client.readerPrefs.fontSize))"
+                        />
+                      </m3e-slider>
+                    </div>
+
+                    <div class="slider-group">
+                      <div class="slider-header md-label-large">
+                        <span class="slider-label">行高</span>
+                        <span class="slider-val">{{ client.readerPrefs.lineHeight.toFixed(1) }}</span>
+                      </div>
+                      <m3e-slider min="1.4" max="2.2" step="0.1" labelled size="small" class="full-slider">
+                        <m3e-slider-thumb
+                          aria-label="行高"
+                          :value="client.readerPrefs.lineHeight"
+                          @input="(e: Event) => (client.readerPrefs.lineHeight = readSliderNum(e, client.readerPrefs.lineHeight))"
+                        />
+                      </m3e-slider>
+                    </div>
+
+                    <div class="slider-group">
+                      <div class="slider-header md-label-large">
+                        <span class="slider-label">图片圆角</span>
+                        <span class="slider-val">{{ client.readerPrefs.imageBorderRadius }}px</span>
+                      </div>
+                      <m3e-slider min="0" max="32" step="2" labelled size="small" class="full-slider">
+                        <m3e-slider-thumb
+                          aria-label="图片圆角"
+                          :value="client.readerPrefs.imageBorderRadius"
+                          @input="(e: Event) => (client.readerPrefs.imageBorderRadius = readSliderNum(e, client.readerPrefs.imageBorderRadius))"
+                        />
+                      </m3e-slider>
+                    </div>
+
+                    <m3e-divider />
+
+                    <div class="switches-stack">
+                      <label class="switch-row">
+                        <span class="switch-text">
+                          <span class="md-body-large switch-title">仿生阅读</span>
+                          <span class="md-body-small switch-desc">自动加粗英文词首字母以提升扫读速度</span>
+                        </span>
+                        <m3e-switch
+                          icons="selected"
+                          :checked="client.readerPrefs.bionicReading"
+                          @change="(e: Event) => (client.readerPrefs.bionicReading = readChecked(e))"
+                        />
+                      </label>
+
+                      <label class="switch-row">
+                        <span class="switch-text">
+                          <span class="md-body-large switch-title">文章列表缩略图</span>
+                          <span class="md-body-small switch-desc">在文章流卡片右侧显示首图预览</span>
+                        </span>
+                        <m3e-switch
+                          icons="selected"
+                          :checked="client.readerPrefs.showThumbnails"
+                          @change="(e: Event) => (client.readerPrefs.showThumbnails = readChecked(e))"
+                        />
+                      </label>
+
+                      <label class="switch-row">
+                        <span class="switch-text">
+                          <span class="md-body-large switch-title">打开文章时自动标记已读</span>
+                        </span>
+                        <m3e-switch
+                          icons="selected"
+                          :checked="client.readerPrefs.markReadOnOpen"
+                          @change="(e: Event) => (client.readerPrefs.markReadOnOpen = readChecked(e))"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </m3e-card>
+              </div>
+
+              <!-- Plugins -->
+              <PluginsView v-else-if="activeSection === 'plugins'" embedded />
+
+              <!-- OPML -->
+              <OpmlView v-else-if="activeSection === 'opml'" embedded />
+
+              <!-- Open Protocols -->
+              <div v-else-if="activeSection === 'protocols'" class="detail-stack">
+                <m3e-card variant="filled" class="settings-card">
+                  <div slot="content" class="card-stack">
+                    <div class="protocol-head">
+                      <h3 class="md-title-medium card-heading">XRSS</h3>
+                      <span class="status-pill md-label-small">Active</span>
+                    </div>
+                    <div class="code-row">
+                      <code :title="origin" class="code-text md-body-small">{{ origin }}</code>
+                      <m3e-icon-button
+                        size="small"
+                        :title="t('settings.copy')"
+                        :aria-label="t('settings.copy')"
+                        @click="copyText(origin)"
+                      >
+                        <LuCopy class="icon-sm" />
+                      </m3e-icon-button>
+                    </div>
+
+                    <m3e-divider />
+
+                    <div class="apikeys-head">
+                      <span class="md-title-small card-heading">{{ t('settings.tabApiKeys') }}</span>
+                      <m3e-button variant="tonal" size="small" @click="openCreateApiKey">
+                        <LuPlus slot="icon" class="icon-sm" />
+                        {{ t('settings.createApiKey') }}
+                      </m3e-button>
+                    </div>
+
+                    <div v-if="apiKeys.length" class="apikeys-list">
+                      <div v-for="key in apiKeys" :key="key.id" class="code-row">
+                        <span
+                          v-if="key.description.trim()"
+                          :title="key.description"
+                          class="key-tag md-label-small"
+                        >
+                          {{ key.description }}
+                        </span>
+                        <code :title="key.token" class="code-text is-primary md-body-small">
+                          {{ key.token }}
+                        </code>
+                        <div class="row-actions">
+                          <m3e-icon-button
+                            size="small"
+                            :title="t('settings.copy')"
+                            :aria-label="t('settings.copy')"
+                            @click="copyText(key.token)"
+                          >
+                            <LuCopy class="icon-sm" />
+                          </m3e-icon-button>
+                          <m3e-icon-button
+                            size="small"
+                            :title="t('feeds.edit')"
+                            :aria-label="t('feeds.edit')"
+                            @click="openEditApiKey(key)"
+                          >
+                            <LuPencil class="icon-sm" />
+                          </m3e-icon-button>
+                          <m3e-icon-button
+                            size="small"
+                            :title="t('common.delete')"
+                            :aria-label="t('common.delete')"
+                            @click="handleDeleteApiKey(key.id)"
+                          >
+                            <LuTrash2 class="icon-sm is-danger" />
+                          </m3e-icon-button>
+                        </div>
+                      </div>
+                    </div>
+                    <p v-else class="md-body-small empty-hint">{{ t('settings.noApiKeys') }}</p>
+                  </div>
+                </m3e-card>
+
+                <m3e-card variant="filled" class="settings-card">
+                  <div slot="content" class="card-stack">
+                    <div class="protocol-head">
+                      <h3 class="md-title-medium card-heading">Fever API</h3>
+                      <span class="status-pill md-label-small">Active</span>
+                    </div>
+                    <div class="code-row">
+                      <code :title="`${origin}/fever/`" class="code-text md-body-small">{{ origin }}/fever/</code>
+                      <m3e-icon-button
+                        size="small"
+                        :title="t('settings.copy')"
+                        :aria-label="t('settings.copy')"
+                        @click="copyText(`${origin}/fever/`)"
+                      >
+                        <LuCopy class="icon-sm" />
+                      </m3e-icon-button>
+                    </div>
+                    <div v-if="overview?.protocols.fever.api_key" class="code-row">
                       <code
-                        :title="key.token"
-                        class="text-body-small text-primary truncate flex-1 min-w-0"
+                        :title="overview.protocols.fever.api_key"
+                        class="code-text is-primary md-body-small"
                       >
-                        {{ key.token }}
+                        {{ overview.protocols.fever.api_key }}
                       </code>
-                      <div class="flex items-center gap-0.5 shrink-0">
-                        <MdIconButton :title="t('settings.copy')" @click="copyText(key.token)">
-                          <LuCopy class="size-4" />
-                        </MdIconButton>
-                        <MdIconButton :title="t('feeds.edit')" @click="openEditApiKey(key)">
-                          <LuPencil class="size-4" />
-                        </MdIconButton>
-                        <MdIconButton :title="t('common.delete')" @click="handleDeleteApiKey(key.id)">
-                          <LuTrash2 class="size-4 text-error" />
-                        </MdIconButton>
-                      </div>
+                      <m3e-icon-button
+                        size="small"
+                        :title="t('settings.copy')"
+                        :aria-label="t('settings.copy')"
+                        @click="copyText(overview.protocols.fever.api_key!)"
+                      >
+                        <LuCopy class="icon-sm" />
+                      </m3e-icon-button>
                     </div>
                   </div>
-                  <p v-else class="text-body-small text-on-surface-variant">{{ t('settings.noApiKeys') }}</p>
-                </div>
-              </MdCard>
+                </m3e-card>
 
-              <MdCard variant="filled" padding="lg" class="flex flex-col gap-3">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-title-medium text-on-surface">Fever API</h3>
-                  <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
-                    Active
-                  </span>
-                </div>
-                <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0">
-                  <code :title="`${origin}/fever/`" class="text-body-small text-on-surface truncate flex-1 min-w-0">{{ origin }}/fever/</code>
-                  <MdIconButton class="shrink-0" :title="t('settings.copy')" @click="copyText(`${origin}/fever/`)">
-                    <LuCopy class="size-4" />
-                  </MdIconButton>
-                </div>
-                <div
-                  v-if="overview?.protocols.fever.api_key"
-                  class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0"
-                >
-                  <code
-                    :title="overview.protocols.fever.api_key"
-                    class="text-body-small text-primary truncate flex-1 min-w-0"
-                  >
-                    {{ overview.protocols.fever.api_key }}
-                  </code>
-                  <MdIconButton
-                    class="shrink-0"
-                    :title="t('settings.copy')"
-                    @click="copyText(overview.protocols.fever.api_key!)"
-                  >
-                    <LuCopy class="size-4" />
-                  </MdIconButton>
-                </div>
-              </MdCard>
-
-              <MdCard variant="filled" padding="lg" class="flex flex-col gap-3">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-title-medium text-on-surface">Google Reader API</h3>
-                  <span class="px-2.5 py-1 rounded-corner-full bg-success-container text-on-success-container text-label-small">
-                    Active
-                  </span>
-                </div>
-                <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-corner-md bg-surface-container-low min-w-0">
-                  <code :title="origin" class="text-body-small text-on-surface truncate flex-1 min-w-0">{{ origin }}</code>
-                  <MdIconButton class="shrink-0" :title="t('settings.copy')" @click="copyText(origin)">
-                    <LuCopy class="size-4" />
-                  </MdIconButton>
-                </div>
-              </MdCard>
-            </div>
-
-            <!-- Users Section (Admin) -->
-            <div v-else-if="activeSection === 'users' && auth.isAdmin" class="flex flex-col gap-4">
-              <div class="flex items-center justify-between">
-                <h2 class="text-title-large text-on-surface">{{ t('settings.usersTitle') }}</h2>
-                <MdButton @click="createUserOpen = true">
-                  <LuPlus class="size-4" />
-                  <span>{{ t('settings.createUser') }}</span>
-                </MdButton>
+                <m3e-card variant="filled" class="settings-card">
+                  <div slot="content" class="card-stack">
+                    <div class="protocol-head">
+                      <h3 class="md-title-medium card-heading">Google Reader API</h3>
+                      <span class="status-pill md-label-small">Active</span>
+                    </div>
+                    <div class="code-row">
+                      <code :title="origin" class="code-text md-body-small">{{ origin }}</code>
+                      <m3e-icon-button
+                        size="small"
+                        :title="t('settings.copy')"
+                        :aria-label="t('settings.copy')"
+                        @click="copyText(origin)"
+                      >
+                        <LuCopy class="icon-sm" />
+                      </m3e-icon-button>
+                    </div>
+                  </div>
+                </m3e-card>
               </div>
 
-              <div class="flex flex-col gap-2.5">
-                <MdCard
-                  v-for="u in users"
-                  :key="u.id"
-                  variant="filled"
-                  padding="md"
-                  class="flex items-center justify-between gap-3"
-                >
-                  <div class="flex items-center gap-3 min-w-0">
-                    <div class="size-10 rounded-corner-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
-                      <LuUsers class="size-5" />
+              <!-- Users (Admin) -->
+              <div v-else-if="activeSection === 'users' && auth.isAdmin" class="detail-stack">
+                <div class="section-bar">
+                  <h2 class="md-title-large card-heading">{{ t('settings.usersTitle') }}</h2>
+                  <m3e-button variant="filled" size="small" @click="createUserOpen = true">
+                    <LuPlus slot="icon" class="icon-sm" />
+                    {{ t('settings.createUser') }}
+                  </m3e-button>
+                </div>
+
+                <div class="users-list">
+                  <m3e-card v-for="u in users" :key="u.id" variant="filled" class="settings-card">
+                    <div slot="content" class="user-row">
+                      <div class="user-left">
+                        <div class="user-avatar">
+                          <LuUsers class="icon-md" />
+                        </div>
+                        <div class="user-info">
+                          <div class="md-title-small user-name">
+                            {{ u.display_name }} <span class="user-handle">(@{{ u.username }})</span>
+                          </div>
+                          <div class="md-label-small user-meta">
+                            <span>{{ u.is_admin ? t('settings.roleAdmin') : t('settings.roleUser') }}</span>
+                            <span>· {{ u.is_active ? t('settings.statusActive') : t('settings.statusDisabled') }}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <m3e-icon-button
+                        size="small"
+                        :disabled="u.id === auth.user?.id"
+                        :title="t('common.delete')"
+                        :aria-label="t('common.delete')"
+                        @click="handleDeleteUser(u)"
+                      >
+                        <LuTrash2 class="icon-sm is-danger" />
+                      </m3e-icon-button>
                     </div>
+                  </m3e-card>
+                </div>
+              </div>
+
+              <!-- Overview -->
+              <div v-else-if="activeSection === 'overview'" class="detail-stack">
+                <m3e-card v-if="auth.user" variant="filled" class="settings-card">
+                  <div slot="content" class="profile-row">
                     <div class="min-w-0">
-                      <div class="text-title-small text-on-surface truncate">
-                        {{ u.display_name }} <span class="text-on-surface-variant">(@{{ u.username }})</span>
+                      <div class="md-title-medium card-heading truncate">
+                        {{ auth.user.display_name || auth.user.username }}
                       </div>
-                      <div class="flex items-center gap-2 text-label-small text-on-surface-variant">
-                        <span>{{ u.is_admin ? t('settings.roleAdmin') : t('settings.roleUser') }}</span>
-                        <span>· {{ u.is_active ? t('settings.statusActive') : t('settings.statusDisabled') }}</span>
+                      <div class="md-body-small card-sub truncate">
+                        @{{ auth.user.username }} · {{ auth.isAdmin ? t('settings.roleAdmin') : t('settings.roleUser') }}
                       </div>
                     </div>
+                    <m3e-button variant="tonal" size="small" class="danger-btn" @click="handleLogout">
+                      <LuLogOut slot="icon" class="icon-sm" />
+                      {{ t('nav.logout') }}
+                    </m3e-button>
                   </div>
-                  <MdIconButton
-                    :disabled="u.id === auth.user?.id"
-                    :title="t('common.delete')"
-                    @click="handleDeleteUser(u)"
-                  >
-                    <LuTrash2 class="size-4 text-error" />
-                  </MdIconButton>
-                </MdCard>
-              </div>
-            </div>
+                </m3e-card>
 
-            <!-- About & System Overview Section -->
-            <div v-else-if="activeSection === 'overview'" class="flex flex-col gap-4">
-              <MdCard v-if="auth.user" variant="filled" padding="lg" class="flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="text-title-medium text-on-surface truncate">
-                    {{ auth.user.display_name || auth.user.username }}
-                  </div>
-                  <div class="text-body-small text-on-surface-variant truncate">
-                    @{{ auth.user.username }} · {{ auth.isAdmin ? t('settings.roleAdmin') : t('settings.roleUser') }}
-                  </div>
+                <div v-if="overview" class="stats-grid">
+                  <m3e-card variant="filled" class="settings-card">
+                    <div slot="content" class="stat-body">
+                      <div class="md-label-medium stat-label">{{ t('settings.version') }}</div>
+                      <div class="md-headline-small stat-val">v{{ overview.version }}</div>
+                    </div>
+                  </m3e-card>
+                  <m3e-card variant="filled" class="settings-card">
+                    <div slot="content" class="stat-body">
+                      <div class="md-label-medium stat-label">{{ t('settings.pollingInterval') }}</div>
+                      <div class="md-headline-small stat-val">{{ Math.round(overview.polling_interval_secs / 60) }}m</div>
+                    </div>
+                  </m3e-card>
+                  <m3e-card variant="filled" class="settings-card">
+                    <div slot="content" class="stat-body">
+                      <div class="md-label-medium stat-label">{{ t('settings.totalFeeds') }}</div>
+                      <div class="md-headline-small stat-val">{{ overview.feeds_count }}</div>
+                    </div>
+                  </m3e-card>
+                  <m3e-card variant="filled" class="settings-card">
+                    <div slot="content" class="stat-body">
+                      <div class="md-label-medium stat-label">{{ t('settings.erroredFeeds') }}</div>
+                      <div
+                        class="md-headline-small stat-val"
+                        :class="{ 'is-danger': overview.errored_feeds_count > 0 }"
+                      >
+                        {{ overview.errored_feeds_count }}
+                      </div>
+                    </div>
+                  </m3e-card>
+                  <m3e-card variant="filled" class="settings-card">
+                    <div slot="content" class="stat-body">
+                      <div class="md-label-medium stat-label">{{ t('settings.unreadEntries') }}</div>
+                      <div class="md-headline-small stat-val is-primary">{{ overview.unread_entries_count }}</div>
+                    </div>
+                  </m3e-card>
+                  <m3e-card variant="filled" class="settings-card">
+                    <div slot="content" class="stat-body">
+                      <div class="md-label-medium stat-label">{{ t('settings.readEntries') }}</div>
+                      <div class="md-headline-small stat-val">{{ overview.read_entries_count }}</div>
+                    </div>
+                  </m3e-card>
                 </div>
-                <MdButton variant="tonal" tone="danger" size="sm" @click="handleLogout">
-                  <LuLogOut class="size-4" />
-                  <span>{{ t('nav.logout') }}</span>
-                </MdButton>
-              </MdCard>
-
-              <div v-if="overview" class="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-                <MdCard variant="filled" padding="lg">
-                  <div class="text-label-medium text-on-surface-variant">{{ t('settings.version') }}</div>
-                  <div class="text-headline-small text-on-surface mt-1">v{{ overview.version }}</div>
-                </MdCard>
-                <MdCard variant="filled" padding="lg">
-                  <div class="text-label-medium text-on-surface-variant">{{ t('settings.pollingInterval') }}</div>
-                  <div class="text-headline-small text-on-surface mt-1">{{ Math.round(overview.polling_interval_secs / 60) }}m</div>
-                </MdCard>
-                <MdCard variant="filled" padding="lg">
-                  <div class="text-label-medium text-on-surface-variant">{{ t('settings.totalFeeds') }}</div>
-                  <div class="text-headline-small text-on-surface mt-1">{{ overview.feeds_count }}</div>
-                </MdCard>
-                <MdCard variant="filled" padding="lg">
-                  <div class="text-label-medium text-on-surface-variant">{{ t('settings.erroredFeeds') }}</div>
-                  <div class="text-headline-small mt-1" :class="overview.errored_feeds_count > 0 ? 'text-error' : 'text-on-surface'">
-                    {{ overview.errored_feeds_count }}
-                  </div>
-                </MdCard>
-                <MdCard variant="filled" padding="lg">
-                  <div class="text-label-medium text-on-surface-variant">{{ t('settings.unreadEntries') }}</div>
-                  <div class="text-headline-small text-primary mt-1">{{ overview.unread_entries_count }}</div>
-                </MdCard>
-                <MdCard variant="filled" padding="lg">
-                  <div class="text-label-medium text-on-surface-variant">{{ t('settings.readEntries') }}</div>
-                  <div class="text-headline-small text-on-surface mt-1">{{ overview.read_entries_count }}</div>
-                </MdCard>
               </div>
             </div>
           </div>
         </div>
-      </div>
       </div>
     </section>
 
     <SubscribeModal :open="subscribeModalOpen" @close="subscribeModalOpen = false" />
 
     <!-- Create API Key Dialog -->
-    <MdDialog :open="createKeyOpen" :title="t('settings.createApiKey')" @close="createKeyOpen = false">
+    <m3e-dialog class="std-dialog" dismissible :open="createKeyOpen" @closed="createKeyOpen = false">
+      <span slot="header">{{ t('settings.createApiKey') }}</span>
       <MdTextField
         v-model="newKeyDesc"
         :label="t('settings.apiKeyLabel')"
         :placeholder="t('settings.apiKeyPlaceholder')"
         @keydown.enter.prevent="handleCreateApiKey"
       />
-      <template #actions>
-        <MdButton variant="text" @click="createKeyOpen = false">{{ t('common.cancel') }}</MdButton>
-        <MdButton :loading="creatingKey" @click="handleCreateApiKey">{{ t('settings.createApiKey') }}</MdButton>
-      </template>
-    </MdDialog>
+      <div slot="actions" class="dialog-actions">
+        <m3e-button variant="text" @click="createKeyOpen = false">{{ t('common.cancel') }}</m3e-button>
+        <m3e-button variant="filled" :disabled="creatingKey" @click="handleCreateApiKey">
+          {{ t('settings.createApiKey') }}
+        </m3e-button>
+      </div>
+    </m3e-dialog>
 
     <!-- Edit API Key Tag Dialog -->
-    <MdDialog :open="editingKey !== null" :title="t('settings.editApiKey')" @close="editingKey = null">
+    <m3e-dialog class="std-dialog" dismissible :open="editingKey !== null" @closed="editingKey = null">
+      <span slot="header">{{ t('settings.editApiKey') }}</span>
       <MdTextField
         v-model="editKeyDesc"
         :label="t('settings.apiKeyLabel')"
         :placeholder="t('settings.apiKeyPlaceholder')"
         @keydown.enter.prevent="handleSaveApiKeyEdit"
       />
-      <template #actions>
-        <MdButton variant="text" @click="editingKey = null">{{ t('common.cancel') }}</MdButton>
-        <MdButton :loading="savingKeyEdit" @click="handleSaveApiKeyEdit">{{ t('common.save') }}</MdButton>
-      </template>
-    </MdDialog>
+      <div slot="actions" class="dialog-actions">
+        <m3e-button variant="text" @click="editingKey = null">{{ t('common.cancel') }}</m3e-button>
+        <m3e-button variant="filled" :disabled="savingKeyEdit" @click="handleSaveApiKeyEdit">
+          {{ t('common.save') }}
+        </m3e-button>
+      </div>
+    </m3e-dialog>
 
     <!-- Create User Dialog -->
-    <MdDialog :open="createUserOpen" :title="t('settings.createUser')" @close="createUserOpen = false">
-      <div class="flex flex-col gap-3.5">
+    <m3e-dialog class="std-dialog" dismissible :open="createUserOpen" @closed="createUserOpen = false">
+      <span slot="header">{{ t('settings.createUser') }}</span>
+      <div class="dialog-form">
         <MdTextField v-model="userForm.username" :label="t('auth.username')" />
         <MdTextField v-model="userForm.display_name" :label="t('auth.displayName')" />
         <MdTextField v-model="userForm.password" type="password" :label="t('auth.password')" />
-        <MdSwitch v-model="userForm.is_admin" :label="t('settings.roleAdmin')" />
+        <label class="switch-row">
+          <span class="md-body-large switch-title">{{ t('settings.roleAdmin') }}</span>
+          <m3e-switch
+            icons="selected"
+            :checked="userForm.is_admin"
+            @change="(e: Event) => (userForm.is_admin = readChecked(e))"
+          />
+        </label>
       </div>
-      <template #actions>
-        <MdButton variant="text" @click="createUserOpen = false">{{ t('common.cancel') }}</MdButton>
-        <MdButton :loading="savingUser" @click="handleCreateUser">{{ t('common.save') }}</MdButton>
-      </template>
-    </MdDialog>
+      <div slot="actions" class="dialog-actions">
+        <m3e-button variant="text" @click="createUserOpen = false">{{ t('common.cancel') }}</m3e-button>
+        <m3e-button variant="filled" :disabled="savingUser" @click="handleCreateUser">
+          {{ t('common.save') }}
+        </m3e-button>
+      </div>
+    </m3e-dialog>
   </div>
 </template>
+
+<style scoped>
+.settings-shell {
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  user-select: text;
+}
+
+@media (min-width: 840px) {
+  .settings-shell {
+    flex-direction: row;
+  }
+}
+
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.compact-header {
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  padding: calc(0.25rem + var(--safe-area-top)) 0.75rem 0;
+  flex-shrink: 0;
+  user-select: none;
+  background: var(--md-sys-color-surface);
+  transition: background-color 150ms ease;
+}
+
+.compact-header.is-scrolled {
+  background: var(--md-sys-color-surface-container);
+}
+
+@media (min-width: 840px) {
+  .compact-header {
+    display: none;
+  }
+}
+
+.compact-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.compact-title {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.5rem 1rem max(2rem, var(--safe-area-bottom));
+}
+
+@media (min-width: 600px) {
+  .settings-scroll {
+    padding-inline: 1.5rem;
+  }
+}
+
+@media (min-width: 840px) {
+  .settings-scroll {
+    padding-top: calc(1.5rem + var(--safe-area-top));
+  }
+}
+
+@media (min-width: 1200px) {
+  .settings-scroll {
+    padding-inline: 2rem;
+  }
+}
+
+.settings-container {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@media (min-width: 840px) {
+  .settings-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 1.75rem;
+  }
+}
+
+@media (min-width: 1200px) {
+  .settings-layout {
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 2rem;
+  }
+}
+
+.settings-nav {
+  user-select: none;
+}
+
+.settings-nav.is-hidden-compact {
+  display: none;
+}
+
+@media (min-width: 840px) {
+  .settings-nav,
+  .settings-nav.is-hidden-compact {
+    display: block;
+    position: sticky;
+    top: 0.5rem;
+    align-self: start;
+  }
+}
+
+.compact-nav-list {
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  background: var(--md-sys-color-surface-container-low);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 840px) {
+  .compact-nav-list {
+    display: none;
+  }
+}
+
+.compact-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 3.25rem;
+  width: 100%;
+  padding-inline: 1rem;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent);
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.compact-nav-row:last-child {
+  border-bottom: none;
+}
+
+.compact-nav-row:hover {
+  background: var(--md-sys-color-surface-container);
+}
+
+.expanded-nav-list {
+  display: none;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+@media (min-width: 840px) {
+  .expanded-nav-list {
+    display: flex;
+  }
+}
+
+.expanded-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 2.75rem;
+  width: 100%;
+  padding-inline: 1rem;
+  border: none;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.expanded-nav-btn:hover {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-high) 65%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
+.expanded-nav-btn.is-active {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 500;
+}
+
+.nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-arrow {
+  color: var(--md-sys-color-on-surface-variant);
+  flex-shrink: 0;
+}
+
+.settings-detail {
+  min-width: 0;
+  display: none;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.settings-detail.is-visible-compact {
+  display: flex;
+}
+
+@media (min-width: 840px) {
+  .settings-detail {
+    display: flex;
+  }
+}
+
+.detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.settings-card {
+  width: 100%;
+  --m3e-filled-card-container-color: var(--md-sys-color-surface-container-low);
+}
+
+.card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 0.5rem;
+}
+
+.card-heading { color: var(--md-sys-color-on-surface); }
+.card-sub { color: var(--md-sys-color-on-surface-variant); margin-top: 0.125rem; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@media (min-width: 600px) {
+  .grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  color: var(--md-sys-color-on-surface);
+}
+
+.preview-heading {
+  font-size: 1.25em;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.preview-body {
+  color: color-mix(in srgb, var(--md-sys-color-on-surface) 90%, transparent);
+}
+
+.preview-image-demo {
+  width: 100%;
+  height: 6rem;
+  overflow: hidden;
+  background: linear-gradient(
+    135deg,
+    var(--md-sys-color-primary-container),
+    var(--md-sys-color-secondary-container),
+    color-mix(in srgb, var(--md-sys-color-tertiary-container) 80%, transparent)
+  );
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent);
+  transition: border-radius 150ms ease;
+}
+
+.preview-img-label {
+  color: var(--md-sys-color-on-primary-container);
+  font-weight: 500;
+}
+
+.preview-img-val {
+  color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 75%, transparent);
+}
+
+.slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.slider-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.slider-label { color: var(--md-sys-color-on-surface-variant); }
+.slider-val { color: var(--md-sys-color-primary); font-weight: 500; }
+.full-slider { width: 100%; }
+
+.switches-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switch-title { color: var(--md-sys-color-on-surface); }
+.switch-desc { color: var(--md-sys-color-on-surface-variant); }
+
+.protocol-head,
+.apikeys-head,
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.status-pill {
+  padding: 0.2rem 0.625rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+
+.code-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem 0.375rem 0.875rem;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container);
+  min-width: 0;
+}
+
+.code-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.apikeys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.key-tag {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 500;
+  flex-shrink: 0;
+  max-width: 7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+
+.empty-hint {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.user-row,
+.profile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.375rem 0.5rem;
+}
+
+.user-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.user-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.user-info {
+  min-width: 0;
+}
+
+.user-name {
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-handle {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.user-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.danger-btn {
+  --m3e-tonal-button-container-color: var(--md-sys-color-error-container);
+  --m3e-tonal-button-label-text-color: var(--md-sys-color-on-error-container);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem;
+}
+
+@media (min-width: 600px) {
+  .stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.stat-body {
+  padding: 0.5rem;
+}
+
+.stat-label {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.stat-val {
+  color: var(--md-sys-color-on-surface);
+  margin-top: 0.25rem;
+}
+
+.std-dialog {
+  --m3e-dialog-max-width: 32rem;
+  --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
+}
+
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.min-w-0 { min-width: 0; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-primary { color: var(--md-sys-color-primary); }
+.is-danger { color: var(--md-sys-color-error); }
+.icon-sm { width: 1rem; height: 1rem; }
+.icon-md { width: 1.25rem; height: 1.25rem; }
+</style>

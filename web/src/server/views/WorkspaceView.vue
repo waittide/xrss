@@ -322,8 +322,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="h-dvh w-full flex flex-col md:flex-row overflow-hidden bg-surface text-on-surface select-none">
-    <!-- SEGMENT 1 (Expanded >= 840px): MD3 Filter Rail (Top: Settings & Subscribe; Nav: Starred / Unread / Read) -->
+  <div class="workspace-shell">
     <DesktopFilterRail
       :settings-open="false"
       @select-filter="selectDesktopFilter"
@@ -331,82 +330,125 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       @toggle-settings="router.push('/settings')"
     />
 
-    <!-- SEGMENT 2 (Feeds Tree <-> Article Flow in the same middle pane) -->
-    <FeedsPane
-      :settings-open="false"
-      :refreshing="client.refreshing"
-      :class="!mobileShowReading && listPane === 'feeds' ? 'flex' : 'hidden'"
-      @select-scope="selectScope"
-      @open-feed-options="(f) => (editingFeed = f)"
-      @open-group-options="(c) => (editingCategory = c)"
-      @open-subscribe="subscribeModalOpen = true"
-      @open-accounts="router.push('/settings')"
-      @toggle-settings="router.push('/settings')"
-      @refresh="handleRefresh"
-    />
+    <!-- Expanded (>= 840px) Resizable M3E Split Pane -->
+    <m3e-split-pane
+      v-if="!isCompactViewport"
+      class="desktop-split-pane"
+      value="33"
+      min="22"
+      max="52"
+      label="调整文章列表与阅读栏宽度"
+    >
+      <div slot="start" class="split-slot">
+        <FeedsPane
+          v-show="listPane === 'feeds'"
+          :settings-open="false"
+          :refreshing="client.refreshing"
+          @select-scope="selectScope"
+          @open-feed-options="(f) => (editingFeed = f)"
+          @open-group-options="(c) => (editingCategory = c)"
+          @open-subscribe="subscribeModalOpen = true"
+          @open-accounts="router.push('/settings')"
+          @toggle-settings="router.push('/settings')"
+          @refresh="handleRefresh"
+        />
 
-    <ArticleFlowPane
-      :scope-title="activeScopeTitle"
-      :refreshing="client.refreshing"
-      :class="listPane === 'flow' ? (mobileShowReading ? 'hidden md:flex' : 'flex') : 'hidden'"
-      @back="listPane = 'feeds'"
-      @open-entry="handleOpenEntry"
-      @set-filter="setFilter"
-      @mark-scope-read="handleMarkScopeRead"
-      @refresh="handleRefresh"
-    />
+        <ArticleFlowPane
+          v-show="listPane === 'flow'"
+          :scope-title="activeScopeTitle"
+          :refreshing="client.refreshing"
+          @back="listPane = 'feeds'"
+          @open-entry="handleOpenEntry"
+          @set-filter="setFilter"
+          @mark-scope-read="handleMarkScopeRead"
+          @refresh="handleRefresh"
+        />
+      </div>
 
-    <!-- SEGMENT 3: MD3 Reading Pane -->
-    <ReadingPane
-      :entry="client.selectedEntry"
-      :prev-entry="prevEntry"
-      :next-entry="nextEntry"
-      :speaking="speaking"
-      :fetching-full="fetchingFull"
-      :class="mobileShowReading ? 'flex' : 'hidden md:flex'"
-      @back="mobileShowReading = false"
-      @open-typography="typographyOpen = true"
-      @open-entry="handleOpenEntry"
-      @toggle-read="handleToggleRead"
-      @toggle-star="handleToggleStar"
-      @fetch-full="handleFetchFull"
-      @toggle-tts="toggleTts"
-      @open-image="(src) => (lightboxSrc = src)"
-    />
+      <div slot="end" class="split-slot">
+        <ReadingPane
+          :entry="client.selectedEntry"
+          :prev-entry="prevEntry"
+          :next-entry="nextEntry"
+          :speaking="speaking"
+          :fetching-full="fetchingFull"
+          @back="mobileShowReading = false"
+          @open-typography="typographyOpen = true"
+          @open-entry="handleOpenEntry"
+          @toggle-read="handleToggleRead"
+          @toggle-star="handleToggleStar"
+          @fetch-full="handleFetchFull"
+          @toggle-tts="toggleTts"
+          @open-image="(src) => (lightboxSrc = src)"
+        />
+      </div>
+    </m3e-split-pane>
 
-    <!-- Compact (< 840px) ReadYou FilterBar -->
-    <ReadYouFilterBar
-      v-if="listPane === 'feeds' && !mobileShowReading"
-      class="md:hidden"
-      :model-value="client.filter"
-      @update:model-value="setFilter"
-    />
+    <!-- Compact (< 840px) ReadYou Single-Pane Flow -->
+    <template v-else>
+      <FeedsPane
+        v-show="!mobileShowReading && listPane === 'feeds'"
+        :settings-open="false"
+        :refreshing="client.refreshing"
+        @select-scope="selectScope"
+        @open-feed-options="(f) => (editingFeed = f)"
+        @open-group-options="(c) => (editingCategory = c)"
+        @open-subscribe="subscribeModalOpen = true"
+        @open-accounts="router.push('/settings')"
+        @toggle-settings="router.push('/settings')"
+        @refresh="handleRefresh"
+      />
+
+      <ArticleFlowPane
+        v-if="!mobileShowReading && listPane === 'flow'"
+        :scope-title="activeScopeTitle"
+        :refreshing="client.refreshing"
+        @back="listPane = 'feeds'"
+        @open-entry="handleOpenEntry"
+        @set-filter="setFilter"
+        @mark-scope-read="handleMarkScopeRead"
+        @refresh="handleRefresh"
+      />
+
+      <ReadingPane
+        v-if="mobileShowReading"
+        :entry="client.selectedEntry"
+        :prev-entry="prevEntry"
+        :next-entry="nextEntry"
+        :speaking="speaking"
+        :fetching-full="fetchingFull"
+        @back="mobileShowReading = false"
+        @open-typography="typographyOpen = true"
+        @open-entry="handleOpenEntry"
+        @toggle-read="handleToggleRead"
+        @toggle-star="handleToggleStar"
+        @fetch-full="handleFetchFull"
+        @toggle-tts="toggleTts"
+        @open-image="(src) => (lightboxSrc = src)"
+      />
+
+      <ReadYouFilterBar
+        v-if="listPane === 'feeds' && !mobileShowReading"
+        :model-value="client.filter"
+        @update:model-value="setFilter"
+      />
+    </template>
 
     <!-- Image Lightbox -->
     <Teleport to="body">
-      <div
-        v-if="lightboxSrc"
-        class="fixed inset-0 z-70 bg-scrim/88 flex items-center justify-center p-4 cursor-zoom-out"
-        @click="lightboxSrc = null"
-      >
-        <button
-          type="button"
+      <div v-if="lightboxSrc" class="lightbox-backdrop" @click="lightboxSrc = null">
+        <m3e-icon-button
+          variant="filled"
+          class="lightbox-close"
           aria-label="关闭大图"
-          class="fixed top-4 right-4 size-11 rounded-corner-full bg-inverse-surface/80 text-inverse-on-surface flex items-center justify-center hover:bg-inverse-surface cursor-pointer"
           @click.stop="lightboxSrc = null"
         >
-          <LuX class="size-5" />
-        </button>
-        <img
-          :src="lightboxSrc"
-          alt=""
-          class="max-w-[94vw] max-h-[90vh] object-contain rounded-corner-md shadow-elevation-3"
-          @click.stop
-        />
+          <LuX class="icon-md" />
+        </m3e-icon-button>
+        <img :src="lightboxSrc" alt="" class="lightbox-img" @click.stop />
       </div>
     </Teleport>
 
-    <!-- Modals & Sheets -->
     <SubscribeModal :open="subscribeModalOpen" @close="subscribeModalOpen = false" />
     <TypographyDialog :open="typographyOpen" @close="typographyOpen = false" />
     <FeedOptionSheet :feed="editingFeed" @close="editingFeed = null" />
@@ -417,3 +459,72 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     />
   </div>
 </template>
+
+<style scoped>
+.workspace-shell {
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  user-select: none;
+}
+
+@media (min-width: 840px) {
+  .workspace-shell {
+    flex-direction: row;
+  }
+}
+
+.desktop-split-pane {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  --m3e-split-pane-drag-handle-container-width: 14px;
+}
+
+.split-slot {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-fullscreen);
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 88%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  cursor: zoom-out;
+}
+
+.lightbox-close {
+  position: fixed;
+  top: max(1rem, var(--safe-area-top));
+  right: max(1rem, var(--safe-area-right));
+  --m3e-filled-icon-button-container-color: var(--md-sys-color-inverse-surface);
+  --m3e-filled-icon-button-icon-color: var(--md-sys-color-inverse-on-surface);
+}
+
+.lightbox-img {
+  max-width: 94vw;
+  max-height: 90vh;
+  border-radius: var(--md-sys-shape-corner-medium);
+  object-fit: contain;
+  box-shadow: var(--md-sys-elevation-3);
+}
+
+.icon-md {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+</style>

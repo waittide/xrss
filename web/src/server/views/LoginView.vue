@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { MdButton, MdCard, MdTextField } from '@/components/ui'
+import { MdTextField } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 
@@ -33,35 +33,97 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <div class="min-h-dvh flex items-center justify-center bg-surface p-4">
-    <MdCard variant="elevated" padding="lg" class="w-full max-w-md flex flex-col gap-5">
-      <div class="flex flex-col items-center text-center gap-2">
-        <img
-          :src="theme.appIconSrc"
-          alt="XRSS"
-          class="size-14 rounded-corner-lg shadow-elevation-1"
-        />
-        <h1 class="text-headline-small text-on-surface font-medium">{{ t('auth.loginTitle') }}</h1>
-        <p class="text-body-medium text-on-surface-variant">{{ t('auth.loginSubtitle') }}</p>
-      </div>
+  <div class="auth-stage">
+    <m3e-card variant="elevated" class="auth-card">
+      <div slot="content" class="card-body">
+        <div class="brand-header">
+          <img :src="theme.appIconSrc" alt="XRSS" class="brand-icon" />
+          <h1 class="md-headline-small brand-title">{{ t('auth.loginTitle') }}</h1>
+          <p class="md-body-medium brand-sub">{{ t('auth.loginSubtitle') }}</p>
+        </div>
 
-      <form class="flex flex-col gap-3.5" @submit.prevent="onSubmit">
-        <MdTextField
-          v-model="username"
-          :label="t('auth.username')"
-          autocomplete="username"
-        />
-        <MdTextField
-          v-model="password"
-          type="password"
-          :label="t('auth.password')"
-          autocomplete="current-password"
-          :error="errorMsg"
-        />
-        <MdButton type="submit" size="lg" :loading="submitting" class="w-full mt-2">
-          {{ t('auth.loginSubmit') }}
-        </MdButton>
-      </form>
-    </MdCard>
+        <form class="auth-form" @submit.prevent="onSubmit">
+          <MdTextField
+            v-model="username"
+            :label="t('auth.username')"
+            autocomplete="username"
+          />
+          <MdTextField
+            v-model="password"
+            type="password"
+            :label="t('auth.password')"
+            autocomplete="current-password"
+            :error="errorMsg"
+          />
+          <m3e-button
+            type="submit"
+            variant="filled"
+            size="large"
+            :disabled="submitting"
+            class="submit-btn"
+          >
+            {{ submitting ? t('common.loading') : t('auth.loginSubmit') }}
+          </m3e-button>
+        </form>
+      </div>
+    </m3e-card>
   </div>
 </template>
+
+<style scoped>
+.auth-stage {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--md-sys-color-surface);
+  padding: 1rem;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.75rem;
+}
+
+.brand-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.5rem;
+}
+
+.brand-icon {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--md-sys-shape-corner-large);
+  box-shadow: var(--md-sys-elevation-1);
+}
+
+.brand-title {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 500;
+}
+
+.brand-sub {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.submit-btn {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+</style>

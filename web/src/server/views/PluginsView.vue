@@ -16,24 +16,15 @@ import {
   LuPuzzle,
   LuRefreshCw,
   LuRss,
+  LuSearch,
   LuSettings,
   LuStore,
   LuTrash2,
   LuUpload,
+  LuX,
 } from 'vue-icons-plus/lu'
 import { apiRequest } from '@/api/http'
-import {
-  MdButton,
-  MdCard,
-  MdChip,
-  MdDialog,
-  MdEmptyState,
-  MdIconButton,
-  MdSearchBar,
-  MdSelect,
-  MdSwitch,
-  MdTextField,
-} from '@/components/ui'
+import { MdEmptyState, MdSelect, MdTextField } from '@/components/ui'
 import { useClientStore } from '@/client/stores/client'
 import { useConfirmStore } from '@/stores/confirm'
 import { useRssStore } from '@/stores/rss'
@@ -64,6 +55,7 @@ const activeTab = ref<'installed' | 'market'>('installed')
 const loading = ref(false)
 const plugins = ref<UserPluginDto[]>([])
 const expandedPlugins = ref<Record<number, boolean>>({})
+const pluginFileInputRef = ref<HTMLInputElement | null>(null)
 
 const allPluginsExpanded = computed(
   () => plugins.value.length > 0 && plugins.value.every((p) => Boolean(expandedPlugins.value[p.id])),
@@ -84,19 +76,16 @@ function toggleAllPluginRoutes(): void {
   expandedPlugins.value = map
 }
 
-// Editor dialog state
 const editorOpen = ref(false)
 const editingPlugin = ref<UserPluginDto | null>(null)
 const editorCode = ref('')
 const savingCode = ref(false)
 
-// Settings dialog state
 const settingsOpen = ref(false)
 const settingsPlugin = ref<UserPluginDto | null>(null)
 const settingsDraft = ref<Record<string, unknown>>({})
 const savingSettings = ref(false)
 
-// Test & Subscribe dialog state
 const testOpen = ref(false)
 const testPlugin = ref<UserPluginDto | null>(null)
 const testRoutePath = ref('/')
@@ -105,7 +94,6 @@ const testResult = ref<PluginFeedDataDto | null>(null)
 const subscribing = ref(false)
 const subscribeCategoryId = ref('')
 
-// Multi-market state
 const marketRepos = ref<string[]>([])
 const newMarketInput = ref('')
 const showMarketsEditor = ref(false)
@@ -149,6 +137,10 @@ const filteredMarketPlugins = computed<MarketPluginEntryDto[]>(() => {
 
 function pluginCardKey(entry: MarketPluginEntryDto): string {
   return `${entry.market_url}::${entry.id}::${entry.download_url}`
+}
+
+function readChecked(ev: Event): boolean {
+  return Boolean((ev.target as { checked?: boolean }).checked)
 }
 
 async function loadPlugins(): Promise<void> {
@@ -441,291 +433,298 @@ function switchTab(next: 'installed' | 'market'): void {
     void loadMarketReposAndCatalog()
   }
 }
+
+function onMarketSearchInput(ev: Event): void {
+  marketSearch.value = (ev.target as HTMLInputElement).value
+}
 </script>
 
 <template>
-  <div :class="props.embedded ? '' : 'flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8'">
-    <div :class="props.embedded ? 'flex flex-col gap-4' : 'w-full max-w-5xl mx-auto flex flex-col gap-5'">
+  <div :class="props.embedded ? 'plugins-embedded' : 'plugins-page'">
+    <div :class="props.embedded ? 'plugins-stack' : 'plugins-container'">
       <!-- Header -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="plugins-header">
         <div class="min-w-0">
-          <h1
-            v-if="!props.embedded"
-            class="hidden sm:block text-headline-medium font-medium text-on-surface"
-          >
+          <h1 v-if="!props.embedded" class="md-headline-medium page-title">
             {{ t('plugins.title') }}
           </h1>
-          <p class="text-body-medium text-on-surface-variant" :class="props.embedded ? '' : 'sm:mt-1'">
-            {{ t('plugins.subtitle') }}
-          </p>
+          <p class="md-body-medium page-sub">{{ t('plugins.subtitle') }}</p>
         </div>
-        <MdButton @click="openNewPlugin">
-          <LuUpload class="size-4" />
-          <span>{{ t('plugins.addPlugin') }}</span>
-        </MdButton>
+        <m3e-button variant="filled" size="small" @click="openNewPlugin">
+          <LuUpload slot="icon" class="icon-sm" />
+          {{ t('plugins.addPlugin') }}
+        </m3e-button>
       </div>
 
-      <!-- Tabs -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap gap-2">
-          <MdChip :selected="activeTab === 'installed'" @click="switchTab('installed')">
-            <LuPuzzle class="size-4" />
-            <span>{{ t('plugins.tabInstalled') }} ({{ plugins.length }})</span>
-          </MdChip>
-          <MdChip :selected="activeTab === 'market'" @click="switchTab('market')">
-            <LuStore class="size-4" />
-            <span>{{ t('plugins.tabMarket') }}</span>
-          </MdChip>
-        </div>
+      <!-- Tabs Bar -->
+      <div class="tabs-bar">
+        <m3e-chip-set>
+          <m3e-filter-chip :selected="activeTab === 'installed'" @click="switchTab('installed')">
+            <LuPuzzle slot="icon" class="icon-sm" />
+            {{ t('plugins.tabInstalled') }} ({{ plugins.length }})
+          </m3e-filter-chip>
+          <m3e-filter-chip :selected="activeTab === 'market'" @click="switchTab('market')">
+            <LuStore slot="icon" class="icon-sm" />
+            {{ t('plugins.tabMarket') }}
+          </m3e-filter-chip>
+        </m3e-chip-set>
 
-        <MdButton
+        <m3e-button
           v-if="activeTab === 'installed' && plugins.length"
-          size="sm"
           variant="tonal"
+          size="small"
           @click="toggleAllPluginRoutes"
         >
-          <span>{{ allPluginsExpanded ? t('common.collapseAll') : t('common.expandAll') }}</span>
-        </MdButton>
+          {{ allPluginsExpanded ? t('common.collapseAll') : t('common.expandAll') }}
+        </m3e-button>
       </div>
 
-      <!-- Installed Tab -->
+      <!-- Installed Plugins Tab -->
       <template v-if="activeTab === 'installed'">
         <MdEmptyState
           v-if="!loading && !plugins.length"
           :title="t('plugins.noPlugins')"
           :description="t('plugins.noPluginsHint')"
         >
-          <template #icon><LuPuzzle class="size-6" /></template>
-          <div class="flex flex-wrap justify-center gap-2">
-            <MdButton variant="tonal" @click="switchTab('market')">
-              <LuStore class="size-4" />
-              <span>{{ t('plugins.tabMarket') }}</span>
-            </MdButton>
-            <MdButton @click="openNewPlugin">
-              <LuUpload class="size-4" />
-              <span>{{ t('plugins.addPlugin') }}</span>
-            </MdButton>
-          </div>
+          <template #icon><LuPuzzle class="icon-lg" /></template>
+          <template #action>
+            <div class="empty-actions">
+              <m3e-button variant="tonal" @click="switchTab('market')">
+                <LuStore slot="icon" class="icon-sm" />
+                {{ t('plugins.tabMarket') }}
+              </m3e-button>
+              <m3e-button variant="filled" @click="openNewPlugin">
+                <LuUpload slot="icon" class="icon-sm" />
+                {{ t('plugins.addPlugin') }}
+              </m3e-button>
+            </div>
+          </template>
         </MdEmptyState>
 
-        <div v-else class="flex flex-col gap-3.5">
-          <MdCard
-            v-for="p in plugins"
-            :key="p.id"
-            variant="filled"
-            padding="md"
-            class="flex flex-col gap-3"
-          >
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div
-                class="flex items-start gap-2 min-w-0 flex-1 cursor-pointer"
-                @click="togglePluginRoutes(p.id)"
-              >
-                <MdIconButton
-                  class="-mt-0.5 shrink-0"
-                  :title="isPluginExpanded(p.id) ? t('common.collapse') : t('common.expand')"
-                  @click.stop="togglePluginRoutes(p.id)"
-                >
-                  <LuChevronDown v-if="isPluginExpanded(p.id)" class="size-4.5" />
-                  <LuChevronRight v-else class="size-4.5" />
-                </MdIconButton>
+        <div v-else class="installed-list">
+          <m3e-card v-for="p in plugins" :key="p.id" variant="filled" class="plugin-card">
+            <div slot="content" class="card-stack">
+              <div class="plugin-top">
+                <div class="plugin-head-click" @click="togglePluginRoutes(p.id)">
+                  <m3e-icon-button
+                    size="small"
+                    :title="isPluginExpanded(p.id) ? t('common.collapse') : t('common.expand')"
+                    :aria-label="isPluginExpanded(p.id) ? t('common.collapse') : t('common.expand')"
+                    @click.stop="togglePluginRoutes(p.id)"
+                  >
+                    <LuChevronDown v-if="isPluginExpanded(p.id)" class="icon-sm" />
+                    <LuChevronRight v-else class="icon-sm" />
+                  </m3e-icon-button>
 
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h2 class="text-title-medium font-medium text-on-surface">{{ p.name }}</h2>
-                    <span
-                      class="px-2 py-0.5 rounded-corner-full bg-surface-container-highest text-label-small font-mono text-on-surface-variant"
-                    >
-                      {{ p.plugin_id }}
-                    </span>
-                    <span
-                      class="px-2 py-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small"
-                    >
-                      v{{ p.version }}
-                    </span>
-                    <span
-                      v-if="p.group"
-                      class="px-2 py-0.5 rounded-corner-full bg-tertiary-container text-on-tertiary-container text-label-small"
-                    >
-                      {{ p.group }}
-                    </span>
-                    <span
-                      class="px-2 py-0.5 rounded-corner-full bg-surface-container-highest text-label-small text-on-surface-variant"
-                    >
-                      {{ t('plugins.routeCount', { count: p.routes.length }) }}
-                    </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="badge-row">
+                      <h2 class="md-title-medium plugin-name">{{ p.name }}</h2>
+                      <span class="pill pill-mono md-label-small">{{ p.plugin_id }}</span>
+                      <span class="pill pill-secondary md-label-small">v{{ p.version }}</span>
+                      <span v-if="p.group" class="pill pill-tertiary md-label-small">
+                        {{ p.group }}
+                      </span>
+                      <span class="pill pill-neutral md-label-small">
+                        {{ t('plugins.routeCount', { count: p.routes.length }) }}
+                      </span>
+                    </div>
+                    <p v-if="p.description" class="md-body-small plugin-desc">
+                      {{ p.description }}
+                    </p>
                   </div>
-                  <p v-if="p.description" class="text-body-small text-on-surface-variant mt-1">
-                    {{ p.description }}
-                  </p>
+                </div>
+
+                <div class="plugin-actions">
+                  <m3e-switch
+                    icons="selected"
+                    :checked="p.enabled"
+                    @change="(e: Event) => handleToggleEnabled(p, readChecked(e))"
+                  />
+                  <m3e-icon-button
+                    v-if="p.settings_schema.length"
+                    size="small"
+                    :title="t('plugins.settings')"
+                    :aria-label="t('plugins.settings')"
+                    @click="openSettings(p)"
+                  >
+                    <LuSettings class="icon-sm" />
+                  </m3e-icon-button>
+                  <m3e-icon-button
+                    size="small"
+                    :title="t('plugins.testRoute')"
+                    :aria-label="t('plugins.testRoute')"
+                    @click="openTestDialog(p)"
+                  >
+                    <LuPlay class="icon-sm is-primary" />
+                  </m3e-icon-button>
+                  <m3e-icon-button
+                    size="small"
+                    :title="t('plugins.editPlugin')"
+                    :aria-label="t('plugins.editPlugin')"
+                    @click="openEditPlugin(p)"
+                  >
+                    <LuCode2 class="icon-sm" />
+                  </m3e-icon-button>
+                  <m3e-icon-button
+                    size="small"
+                    :title="t('common.delete')"
+                    :aria-label="t('common.delete')"
+                    @click="handleDeletePlugin(p)"
+                  >
+                    <LuTrash2 class="icon-sm is-danger" />
+                  </m3e-icon-button>
                 </div>
               </div>
 
-              <div class="flex items-center gap-1 shrink-0">
-                <MdSwitch
-                  :model-value="p.enabled"
-                  @update:model-value="(val) => handleToggleEnabled(p, val)"
-                />
-                <MdIconButton
-                  v-if="p.settings_schema.length"
-                  :title="t('plugins.settings')"
-                  @click="openSettings(p)"
-                >
-                  <LuSettings class="size-4" />
-                </MdIconButton>
-                <MdIconButton :title="t('plugins.testRoute')" @click="openTestDialog(p)">
-                  <LuPlay class="size-4 text-primary" />
-                </MdIconButton>
-                <MdIconButton :title="t('plugins.editPlugin')" @click="openEditPlugin(p)">
-                  <LuCode2 class="size-4" />
-                </MdIconButton>
-                <MdIconButton :title="t('common.delete')" @click="handleDeletePlugin(p)">
-                  <LuTrash2 class="size-4 text-error" />
-                </MdIconButton>
-              </div>
-            </div>
-
-            <!-- Routes list -->
-            <div
-              v-if="isPluginExpanded(p.id)"
-              class="border-t border-outline-variant/40 pt-2.5 flex flex-col gap-2"
-            >
-              <div
-                v-for="r in p.routes"
-                :key="r.path"
-                class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-corner-md bg-surface-container-low/80"
-              >
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-label-large text-on-surface">{{ r.name }}</span>
-                    <code class="text-label-small text-primary font-mono">
-                      /{{ p.plugin_id }}{{ r.path }}
-                    </code>
-                  </div>
-                  <div v-if="r.description" class="text-body-small text-on-surface-variant mt-0.5">
-                    {{ r.description }}
+              <!-- Routes List -->
+              <template v-if="isPluginExpanded(p.id)">
+                <m3e-divider />
+                <div class="routes-list">
+                  <div v-for="r in p.routes" :key="r.path" class="route-row">
+                    <div class="min-w-0">
+                      <div class="badge-row">
+                        <span class="md-label-large route-name">{{ r.name }}</span>
+                        <code class="route-path md-label-small">/{{ p.plugin_id }}{{ r.path }}</code>
+                      </div>
+                      <div v-if="r.description" class="md-body-small route-desc">
+                        {{ r.description }}
+                      </div>
+                    </div>
+                    <m3e-button
+                      variant="tonal"
+                      size="extra-small"
+                      class="shrink-btn"
+                      @click="openTestDialog(p, r.example || r.path)"
+                    >
+                      <LuPlay slot="icon" class="icon-xs" />
+                      {{ t('plugins.testRoute') }}
+                    </m3e-button>
                   </div>
                 </div>
-                <MdButton
-                  size="sm"
-                  variant="tonal"
-                  class="shrink-0"
-                  @click="openTestDialog(p, r.example || r.path)"
-                >
-                  <LuPlay class="size-3.5" />
-                  <span>{{ t('plugins.testRoute') }}</span>
-                </MdButton>
-              </div>
+              </template>
             </div>
-          </MdCard>
+          </m3e-card>
         </div>
       </template>
 
       <!-- Multi-Market Tab -->
       <template v-else>
-        <!-- Market Subscriptions Manager -->
-        <MdCard variant="filled" padding="md" class="flex flex-col gap-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              class="inline-flex items-center gap-2 text-title-small font-medium text-on-surface hover:text-primary transition-colors cursor-pointer"
-              @click="showMarketsEditor = !showMarketsEditor"
-            >
-              <LuGlobe class="size-4 text-primary" />
-              <span>{{ t('plugins.marketReposTitle') }} ({{ marketRepos.length }})</span>
-              <LuChevronUp v-if="showMarketsEditor" class="size-4 text-on-surface-variant" />
-              <LuChevronDown v-else class="size-4 text-on-surface-variant" />
-            </button>
-
-            <MdButton
-              size="sm"
-              variant="tonal"
-              :loading="marketLoading"
-              @click="refreshMarketCatalog"
-            >
-              <LuRefreshCw class="size-3.5" />
-              <span>{{ t('plugins.refreshMarkets') }}</span>
-            </MdButton>
-          </div>
-
-          <div
-            v-if="showMarketsEditor"
-            class="flex flex-col gap-2.5 pt-2.5 border-t border-outline-variant/40"
-          >
-            <div v-if="marketRepos.length" class="flex flex-col gap-1.5">
-              <div
-                v-for="(repoUrl, idx) in marketRepos"
-                :key="repoUrl"
-                class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-corner-md bg-surface-container-low"
+        <m3e-card variant="filled" class="plugin-card">
+          <div slot="content" class="card-stack">
+            <div class="market-head">
+              <button
+                type="button"
+                class="market-toggle-btn md-title-small"
+                @click="showMarketsEditor = !showMarketsEditor"
               >
-                <span class="text-body-small font-mono text-on-surface truncate flex-1">
-                  {{ repoUrl }}
-                </span>
-                <MdIconButton :title="t('common.delete')" @click="removeMarketUrl(idx)">
-                  <LuTrash2 class="size-4 text-error" />
-                </MdIconButton>
-              </div>
+                <LuGlobe class="icon-sm is-primary" />
+                <span>{{ t('plugins.marketReposTitle') }} ({{ marketRepos.length }})</span>
+                <LuChevronUp v-if="showMarketsEditor" class="icon-sm muted-icon" />
+                <LuChevronDown v-else class="icon-sm muted-icon" />
+              </button>
+
+              <m3e-button
+                variant="tonal"
+                size="small"
+                :disabled="marketLoading"
+                @click="refreshMarketCatalog"
+              >
+                <LuRefreshCw slot="icon" class="icon-xs" :class="{ 'is-spinning': marketLoading }" />
+                {{ t('plugins.refreshMarkets') }}
+              </m3e-button>
             </div>
 
-            <div class="flex flex-col sm:flex-row sm:items-end gap-2">
-              <MdTextField
-                v-model="newMarketInput"
-                :placeholder="t('plugins.marketUrlPlaceholder')"
-                class="flex-1"
-                @keyup.enter="addMarketUrl"
-              />
-              <div class="flex items-center gap-2 shrink-0">
-                <MdButton variant="outlined" class="h-11" @click="addMarketUrl">
-                  <LuPlus class="size-4" />
-                  <span>{{ t('plugins.addMarket') }}</span>
-                </MdButton>
-                <MdButton :loading="savingMarkets" class="h-11" @click="saveMarketRepos">
-                  <span>{{ t('plugins.saveMarkets') }}</span>
-                </MdButton>
+            <template v-if="showMarketsEditor">
+              <m3e-divider />
+              <div class="markets-editor">
+                <div v-if="marketRepos.length" class="repo-list">
+                  <div v-for="(repoUrl, idx) in marketRepos" :key="repoUrl" class="repo-row">
+                    <span class="repo-url md-body-small">{{ repoUrl }}</span>
+                    <m3e-icon-button
+                      size="small"
+                      :title="t('common.delete')"
+                      :aria-label="t('common.delete')"
+                      @click="removeMarketUrl(idx)"
+                    >
+                      <LuTrash2 class="icon-sm is-danger" />
+                    </m3e-icon-button>
+                  </div>
+                </div>
+
+                <div class="add-repo-row">
+                  <MdTextField
+                    v-model="newMarketInput"
+                    :placeholder="t('plugins.marketUrlPlaceholder')"
+                    class="flex-1"
+                    @keyup.enter="addMarketUrl"
+                  />
+                  <div class="repo-btns">
+                    <m3e-button variant="outlined" size="small" @click="addMarketUrl">
+                      <LuPlus slot="icon" class="icon-sm" />
+                      {{ t('plugins.addMarket') }}
+                    </m3e-button>
+                    <m3e-button
+                      variant="filled"
+                      size="small"
+                      :disabled="savingMarkets"
+                      @click="saveMarketRepos"
+                    >
+                      {{ t('plugins.saveMarkets') }}
+                    </m3e-button>
+                  </div>
+                </div>
               </div>
-            </div>
+            </template>
           </div>
-        </MdCard>
+        </m3e-card>
 
-        <!-- Market Fetch Errors (non-fatal) -->
-        <div v-if="marketCatalog?.errors.length" class="flex flex-col gap-2">
-          <div
-            v-for="err in marketCatalog.errors"
-            :key="err.market_url"
-            class="flex items-start gap-2.5 px-4 py-3 rounded-corner-lg bg-error-container text-on-error-container text-body-small"
-          >
-            <LuAlertTriangle class="size-4 shrink-0 mt-0.5" />
+        <!-- Non-fatal market fetch errors -->
+        <div v-if="marketCatalog?.errors.length" class="errors-stack">
+          <div v-for="err in marketCatalog.errors" :key="err.market_url" class="error-banner md-body-small">
+            <LuAlertTriangle class="icon-sm shrink-0" />
             <div class="min-w-0">
-              <div class="font-mono truncate">{{ err.market_url }}</div>
+              <div class="mono truncate">{{ err.market_url }}</div>
               <div>{{ err.error }}</div>
             </div>
           </div>
         </div>
 
-        <!-- Search & Market Filter Chips -->
-        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
-          <MdSearchBar
-            v-model="marketSearch"
-            class="flex-1 min-w-0"
-            :placeholder="t('plugins.searchMarket')"
-          />
+        <!-- Market Search & Filter -->
+        <div class="market-toolbar">
+          <m3e-search-bar
+            class="market-search"
+            clearable
+            clear-label="清除搜索"
+            @clear="marketSearch = ''"
+          >
+            <LuSearch slot="leading" class="icon-sm muted-icon" aria-hidden="true" />
+            <input
+              slot="input"
+              type="search"
+              :value="marketSearch"
+              :placeholder="t('plugins.searchMarket')"
+              :aria-label="t('plugins.searchMarket')"
+              @input="onMarketSearchInput"
+            />
+            <LuX slot="clear-icon" class="icon-sm muted-icon" aria-hidden="true" />
+          </m3e-search-bar>
 
-          <div v-if="(marketCatalog?.markets.length ?? 0) > 1" class="flex flex-wrap gap-1.5">
-            <MdChip
+          <m3e-chip-set v-if="(marketCatalog?.markets.length ?? 0) > 1">
+            <m3e-filter-chip
               :selected="selectedMarketUrl === 'all'"
               @click="selectedMarketUrl = 'all'"
             >
               {{ t('plugins.allMarkets') }} ({{ marketCatalog?.plugins.length ?? 0 }})
-            </MdChip>
-            <MdChip
+            </m3e-filter-chip>
+            <m3e-filter-chip
               v-for="m in marketCatalog?.markets"
               :key="m.url"
               :selected="selectedMarketUrl === m.url"
               @click="selectedMarketUrl = m.url"
             >
               {{ m.name }} ({{ m.plugin_count }})
-            </MdChip>
-          </div>
+            </m3e-filter-chip>
+          </m3e-chip-set>
         </div>
 
         <!-- Market Plugin Grid -->
@@ -734,62 +733,51 @@ function switchTab(next: 'installed' | 'market'): void {
           :title="t('plugins.noMarketPlugins')"
           :description="t('plugins.noMarketPluginsHint')"
         >
-          <template #icon><LuStore class="size-6" /></template>
+          <template #icon><LuStore class="icon-lg" /></template>
         </MdEmptyState>
 
-        <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          <MdCard
+        <div v-else class="market-grid">
+          <m3e-card
             v-for="entry in filteredMarketPlugins"
             :key="pluginCardKey(entry)"
             variant="filled"
-            padding="md"
-            class="flex flex-col justify-between gap-3"
+            class="plugin-card"
           >
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-title-medium text-on-surface font-medium">{{ entry.name }}</h3>
-                <span
-                  class="px-2 py-0.5 rounded-corner-full bg-surface-container-highest text-label-small font-mono text-on-surface-variant"
-                >
-                  v{{ entry.version }}
-                </span>
-                <span
-                  v-if="entry.group"
-                  class="px-2 py-0.5 rounded-corner-full bg-secondary-container text-on-secondary-container text-label-small"
-                >
-                  {{ entry.group }}
-                </span>
+            <div slot="content" class="market-card-body">
+              <div>
+                <div class="badge-row">
+                  <h3 class="md-title-medium plugin-name">{{ entry.name }}</h3>
+                  <span class="pill pill-mono md-label-small">v{{ entry.version }}</span>
+                  <span v-if="entry.group" class="pill pill-secondary md-label-small">
+                    {{ entry.group }}
+                  </span>
+                </div>
+                <p v-if="entry.description" class="md-body-small plugin-desc">
+                  {{ entry.description }}
+                </p>
+                <div v-if="entry.routes?.length" class="route-tags">
+                  <code v-for="r in entry.routes" :key="r.path" class="route-tag md-label-small">
+                    {{ r.path }}
+                  </code>
+                </div>
               </div>
-              <p v-if="entry.description" class="text-body-small text-on-surface-variant mt-1.5">
-                {{ entry.description }}
-              </p>
-              <div v-if="entry.routes?.length" class="flex flex-wrap gap-1.5 mt-2">
-                <code
-                  v-for="r in entry.routes"
-                  :key="r.path"
-                  class="px-2 py-0.5 rounded-corner-sm bg-surface-container-low text-label-small text-primary font-mono"
-                >
-                  {{ r.path }}
-                </code>
-              </div>
-            </div>
 
-            <div class="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/40">
-              <span class="text-label-small text-on-surface-variant truncate">
-                {{ entry.market_name }} · {{ entry.path }}
-              </span>
-              <MdButton
-                size="sm"
-                :variant="installedMap.has(entry.id) ? 'tonal' : 'filled'"
-                :loading="installingKey === pluginCardKey(entry)"
-                @click="installMarketPlugin(entry)"
-              >
-                <LuCheck
-                  v-if="installedMap.get(entry.id)?.sha256 === entry.sha256"
-                  class="size-3.5"
-                />
-                <LuDownload v-else class="size-3.5" />
-                <span>
+              <div class="market-card-footer">
+                <span class="md-label-small market-source">
+                  {{ entry.market_name }} · {{ entry.path }}
+                </span>
+                <m3e-button
+                  size="small"
+                  :variant="installedMap.has(entry.id) ? 'tonal' : 'filled'"
+                  :disabled="installingKey === pluginCardKey(entry)"
+                  @click="installMarketPlugin(entry)"
+                >
+                  <LuCheck
+                    v-if="installedMap.get(entry.id)?.sha256 === entry.sha256"
+                    slot="icon"
+                    class="icon-xs"
+                  />
+                  <LuDownload v-else slot="icon" class="icon-xs" />
                   {{
                     installedMap.get(entry.id)?.sha256 === entry.sha256
                       ? t('plugins.installed')
@@ -797,29 +785,36 @@ function switchTab(next: 'installed' | 'market'): void {
                         ? t('plugins.update')
                         : t('plugins.install')
                   }}
-                </span>
-              </MdButton>
+                </m3e-button>
+              </div>
             </div>
-          </MdCard>
+          </m3e-card>
         </div>
       </template>
     </div>
 
     <!-- Import / Edit JS Source Dialog -->
-    <MdDialog
+    <m3e-dialog
+      class="editor-dialog"
+      dismissible
       :open="editorOpen"
-      :title="editingPlugin ? t('plugins.editPlugin') : t('plugins.addPlugin')"
-      max-width="max-w-3xl"
-      @close="editorOpen = false"
+      @closed="editorOpen = false"
     >
-      <div class="flex flex-col gap-3">
-        <label
-          class="inline-flex items-center gap-2 h-9 px-3.5 rounded-corner-full border border-outline text-label-large text-primary hover:bg-primary/8 cursor-pointer self-start"
-        >
-          <LuUpload class="size-4" />
-          <span>{{ t('plugins.uploadFile') }}</span>
-          <input type="file" accept=".js,.mjs" class="hidden" @change="onPluginFileSelected" />
-        </label>
+      <span slot="header">{{ editingPlugin ? t('plugins.editPlugin') : t('plugins.addPlugin') }}</span>
+      <div class="dialog-stack">
+        <div class="file-row">
+          <m3e-button variant="outlined" size="small" @click="pluginFileInputRef?.click()">
+            <LuUpload slot="icon" class="icon-sm" />
+            {{ t('plugins.uploadFile') }}
+          </m3e-button>
+          <input
+            ref="pluginFileInputRef"
+            type="file"
+            accept=".js,.mjs"
+            class="hidden-file"
+            @change="onPluginFileSelected"
+          />
+        </div>
 
         <MdTextField
           v-model="editorCode"
@@ -829,30 +824,41 @@ function switchTab(next: 'installed' | 'market'): void {
           placeholder="export default definePlugin({ id: '...', name: '...', routes: [...] })"
         />
       </div>
-
-      <template #actions>
-        <MdButton variant="text" @click="editorOpen = false">{{ t('common.cancel') }}</MdButton>
-        <MdButton :loading="savingCode" :disabled="!editorCode.trim()" @click="handleSaveCode">
+      <div slot="actions" class="dialog-actions">
+        <m3e-button variant="text" @click="editorOpen = false">{{ t('common.cancel') }}</m3e-button>
+        <m3e-button
+          variant="filled"
+          :disabled="savingCode || !editorCode.trim()"
+          @click="handleSaveCode"
+        >
           {{ t('common.save') }}
-        </MdButton>
-      </template>
-    </MdDialog>
+        </m3e-button>
+      </div>
+    </m3e-dialog>
 
     <!-- Plugin Settings Dialog -->
-    <MdDialog
+    <m3e-dialog
+      class="std-dialog"
+      dismissible
       :open="settingsOpen"
-      :title="`${t('plugins.settings')} · ${settingsPlugin?.name || ''}`"
-      @close="settingsOpen = false"
+      @closed="settingsOpen = false"
     >
-      <div v-if="settingsPlugin" class="flex flex-col gap-4">
+      <span slot="header">{{ t('plugins.settings') }} · {{ settingsPlugin?.name || '' }}</span>
+      <div v-if="settingsPlugin" class="dialog-stack">
         <template v-for="field in settingsPlugin.settings_schema" :key="field.key">
-          <MdSwitch
-            v-if="field.type === 'switch'"
-            :model-value="Boolean(settingsDraft[field.key])"
-            :label="field.label"
-            :description="field.description"
-            @update:model-value="(v) => (settingsDraft[field.key] = v)"
-          />
+          <label v-if="field.type === 'switch'" class="switch-row">
+            <span class="switch-text">
+              <span class="md-body-large switch-title">{{ field.label }}</span>
+              <span v-if="field.description" class="md-body-small switch-desc">
+                {{ field.description }}
+              </span>
+            </span>
+            <m3e-switch
+              icons="selected"
+              :checked="Boolean(settingsDraft[field.key])"
+              @change="(e: Event) => (settingsDraft[field.key] = readChecked(e))"
+            />
+          </label>
           <MdSelect
             v-else-if="field.type === 'select'"
             :model-value="String(settingsDraft[field.key] ?? '')"
@@ -870,89 +876,605 @@ function switchTab(next: 'installed' | 'market'): void {
           />
         </template>
       </div>
-
-      <template #actions>
-        <MdButton variant="text" @click="settingsOpen = false">{{ t('common.cancel') }}</MdButton>
-        <MdButton :loading="savingSettings" @click="handleSaveSettings">
+      <div slot="actions" class="dialog-actions">
+        <m3e-button variant="text" @click="settingsOpen = false">{{ t('common.cancel') }}</m3e-button>
+        <m3e-button variant="filled" :disabled="savingSettings" @click="handleSaveSettings">
           {{ t('common.save') }}
-        </MdButton>
-      </template>
-    </MdDialog>
+        </m3e-button>
+      </div>
+    </m3e-dialog>
 
     <!-- Test Route & Subscribe Dialog -->
-    <MdDialog
+    <m3e-dialog
+      class="test-dialog"
+      dismissible
       :open="testOpen"
-      :title="`${t('plugins.testRoute')} · ${testPlugin?.name || ''}`"
-      max-width="max-w-2xl"
-      @close="testOpen = false"
+      @closed="testOpen = false"
     >
-      <div v-if="testPlugin" class="flex flex-col gap-4">
-        <div class="flex flex-col sm:flex-row sm:items-end gap-2">
+      <span slot="header">{{ t('plugins.testRoute') }} · {{ testPlugin?.name || '' }}</span>
+      <div v-if="testPlugin" class="dialog-stack">
+        <div class="test-input-row">
           <MdTextField
             v-model="testRoutePath"
             :label="t('plugins.routePath')"
             placeholder="/path/to/route"
             class="flex-1"
           />
-          <MdButton :loading="testing" class="shrink-0 h-11 self-end sm:self-auto" @click="runRouteTest">
-            <LuPlay class="size-4" />
-            <span>{{ t('plugins.runTest') }}</span>
-          </MdButton>
+          <m3e-button variant="filled" :disabled="testing" class="shrink-btn" @click="runRouteTest">
+            <LuPlay slot="icon" class="icon-sm" />
+            {{ testing ? t('common.loading') : t('plugins.runTest') }}
+          </m3e-button>
         </div>
 
-        <div class="flex flex-col sm:flex-row sm:items-end gap-2 p-3 rounded-corner-lg bg-surface-container">
+        <div class="subscribe-bar">
           <MdSelect
             v-if="categoryOptions.length"
             v-model="subscribeCategoryId"
             :label="t('feeds.category')"
             :options="categoryOptions"
-            class="sm:w-48"
+            class="cat-select"
           />
-          <div class="flex flex-wrap items-center gap-2 flex-1 justify-end">
-            <MdButton variant="outlined" size="sm" @click="copyFeedUrl">
-              <LuCopy class="size-3.5" />
-              <span>{{ t('plugins.copyFeedUrl') }}</span>
-            </MdButton>
-            <MdButton size="sm" :loading="subscribing" @click="handleSubscribeRoute">
-              <LuRss class="size-3.5" />
-              <span>{{ t('plugins.subscribeNative') }}</span>
-            </MdButton>
+          <div class="subscribe-actions">
+            <m3e-button variant="outlined" size="small" @click="copyFeedUrl">
+              <LuCopy slot="icon" class="icon-xs" />
+              {{ t('plugins.copyFeedUrl') }}
+            </m3e-button>
+            <m3e-button
+              variant="filled"
+              size="small"
+              :disabled="subscribing"
+              @click="handleSubscribeRoute"
+            >
+              <LuRss slot="icon" class="icon-xs" />
+              {{ t('plugins.subscribeNative') }}
+            </m3e-button>
           </div>
         </div>
 
-        <div
-          v-if="testResult"
-          class="flex flex-col gap-2 p-3.5 rounded-corner-lg bg-surface-container-low border border-outline-variant/40 max-h-80 overflow-y-auto"
-        >
-          <div class="text-title-small font-medium text-on-surface">
+        <div v-if="testResult" class="test-result-box">
+          <div class="md-title-small result-title">
             {{ testResult.title }} ({{ testResult.items.length }})
           </div>
-          <p v-if="testResult.description" class="text-body-small text-on-surface-variant">
+          <p v-if="testResult.description" class="md-body-small result-desc">
             {{ testResult.description }}
           </p>
-          <div class="flex flex-col gap-1.5 mt-1">
+          <div class="result-items">
             <a
               v-for="(item, idx) in testResult.items.slice(0, 15)"
               :key="item.guid || item.link || idx"
               :href="item.link || undefined"
               target="_blank"
               rel="noopener noreferrer"
-              class="block px-3 py-2 rounded-corner-md bg-surface-container hover:bg-surface-container-high transition-colors"
+              class="result-item"
             >
-              <div class="text-body-medium text-on-surface font-medium truncate">
-                {{ item.title }}
-              </div>
-              <div class="text-label-small text-on-surface-variant truncate">
+              <div class="md-body-medium result-item-title">{{ item.title }}</div>
+              <div class="md-label-small result-item-meta">
                 {{ item.author ? `${item.author} · ` : '' }}{{ item.link }}
               </div>
             </a>
           </div>
         </div>
       </div>
-
-      <template #actions>
-        <MdButton variant="text" @click="testOpen = false">{{ t('common.close') }}</MdButton>
-      </template>
-    </MdDialog>
+      <div slot="actions" class="dialog-actions">
+        <m3e-button variant="text" @click="testOpen = false">{{ t('common.close') }}</m3e-button>
+      </div>
+    </m3e-dialog>
   </div>
 </template>
+
+<style scoped>
+.plugins-page {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+}
+
+@media (min-width: 600px) {
+  .plugins-page {
+    padding: 1.5rem;
+  }
+}
+
+@media (min-width: 1200px) {
+  .plugins-page {
+    padding: 2rem;
+  }
+}
+
+.plugins-embedded {
+  width: 100%;
+}
+
+.plugins-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.plugins-container {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.plugins-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.page-title {
+  display: none;
+  color: var(--md-sys-color-on-surface);
+  font-weight: 500;
+}
+
+@media (min-width: 600px) {
+  .page-title {
+    display: block;
+  }
+}
+
+.page-sub {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.installed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.plugin-card {
+  width: 100%;
+  --m3e-filled-card-container-color: var(--md-sys-color-surface-container-low);
+}
+
+.card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.375rem;
+}
+
+.plugin-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.plugin-head-click {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.plugin-name {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 500;
+}
+
+.plugin-desc {
+  color: var(--md-sys-color-on-surface-variant);
+  margin-top: 0.25rem;
+}
+
+.pill {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--md-sys-shape-corner-full);
+}
+
+.pill-mono {
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.pill-secondary {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.pill-tertiary {
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+.pill-neutral {
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.routes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.route-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container);
+}
+
+@media (min-width: 600px) {
+  .route-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.route-name { color: var(--md-sys-color-on-surface); }
+.route-path { color: var(--md-sys-color-primary); font-family: ui-monospace, monospace; }
+.route-desc { color: var(--md-sys-color-on-surface-variant); margin-top: 0.125rem; }
+
+.market-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.market-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--md-sys-color-on-surface);
+  cursor: pointer;
+}
+
+.market-toggle-btn:hover {
+  color: var(--md-sys-color-primary);
+}
+
+.markets-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.repo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.repo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container);
+}
+
+.repo-url {
+  font-family: ui-monospace, monospace;
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.add-repo-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (min-width: 600px) {
+  .add-repo-row {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.repo-btns {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.errors-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.market-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+@media (min-width: 600px) {
+  .market-toolbar {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.market-search {
+  flex: 1;
+  min-width: 0;
+  --m3e-search-bar-container-height: 2.75rem;
+}
+
+.market-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.875rem;
+}
+
+@media (min-width: 840px) {
+  .market-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.market-card-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  height: 100%;
+  padding: 0.375rem;
+}
+
+.route-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+
+.route-tag {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-primary);
+  font-family: ui-monospace, monospace;
+}
+
+.market-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent);
+}
+
+.market-source {
+  color: var(--md-sys-color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-dialog {
+  --m3e-dialog-max-width: 48rem;
+  --m3e-dialog-min-width: min(22rem, calc(100vw - 2rem));
+}
+
+.test-dialog {
+  --m3e-dialog-max-width: 42rem;
+  --m3e-dialog-min-width: min(22rem, calc(100vw - 2rem));
+}
+
+.std-dialog {
+  --m3e-dialog-max-width: 34rem;
+  --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
+}
+
+.dialog-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+}
+
+.hidden-file { display: none; }
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  cursor: pointer;
+}
+
+.switch-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switch-title { color: var(--md-sys-color-on-surface); }
+.switch-desc { color: var(--md-sys-color-on-surface-variant); }
+
+.test-input-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (min-width: 600px) {
+  .test-input-row {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.subscribe-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container);
+}
+
+@media (min-width: 600px) {
+  .subscribe-bar {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.cat-select {
+  width: 100%;
+}
+
+@media (min-width: 600px) {
+  .cat-select {
+    width: 12rem;
+  }
+}
+
+.subscribe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.test-result-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.875rem;
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent);
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.result-title { color: var(--md-sys-color-on-surface); font-weight: 500; }
+.result-desc { color: var(--md-sys-color-on-surface-variant); }
+
+.result-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+
+.result-item {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container);
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+
+.result-item:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.result-item-title {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-item-meta {
+  color: var(--md-sys-color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.min-w-0 { min-width: 0; }
+.flex-1 { flex: 1; min-width: 0; }
+.shrink-0 { flex-shrink: 0; }
+.shrink-btn { flex-shrink: 0; align-self: flex-start; }
+@media (min-width: 600px) { .shrink-btn { align-self: center; } }
+.mono { font-family: ui-monospace, monospace; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-primary { color: var(--md-sys-color-primary); }
+.is-danger { color: var(--md-sys-color-error); }
+.muted-icon { color: var(--md-sys-color-on-surface-variant); }
+.is-spinning { animation: xrss-spin 0.8s linear infinite; }
+@keyframes xrss-spin { to { transform: rotate(360deg); } }
+.icon-xs { width: 0.875rem; height: 0.875rem; }
+.icon-sm { width: 1rem; height: 1rem; }
+.icon-lg { width: 1.5rem; height: 1.5rem; }
+</style>

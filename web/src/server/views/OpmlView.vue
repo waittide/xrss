@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LuDownload, LuUpload } from 'vue-icons-plus/lu'
-import { MdButton, MdCard, MdTextField } from '@/components/ui'
+import { MdTextField } from '@/components/ui'
 import { useClientStore } from '@/client/stores/client'
 import { useRssStore } from '@/stores/rss'
 import { useSnackbarStore } from '@/stores/snackbar'
@@ -22,6 +22,7 @@ const snackbar = useSnackbarStore()
 const xmlText = ref('')
 const importing = ref(false)
 const exporting = ref(false)
+const fileInputRef = ref<HTMLInputElement | null>(null)
 
 async function handleExport(): Promise<void> {
   exporting.value = true
@@ -65,52 +66,197 @@ async function handleImport(): Promise<void> {
 </script>
 
 <template>
-  <div :class="props.embedded ? '' : 'flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8'">
-    <div :class="props.embedded ? 'flex flex-col gap-4' : 'w-full max-w-5xl mx-auto flex flex-col gap-5'">
-      <div v-if="!props.embedded">
-        <h1 class="hidden sm:block text-headline-medium font-medium text-on-surface">{{ t('opml.title') }}</h1>
-        <p class="text-body-medium text-on-surface-variant sm:mt-1">{{ t('opml.subtitle') }}</p>
+  <div :class="props.embedded ? 'opml-embedded' : 'opml-page'">
+    <div :class="props.embedded ? 'opml-stack' : 'opml-container'">
+      <div v-if="!props.embedded" class="opml-heading">
+        <h1 class="md-headline-medium page-title">{{ t('opml.title') }}</h1>
+        <p class="md-body-medium page-sub">{{ t('opml.subtitle') }}</p>
       </div>
 
-      <MdCard variant="filled" padding="lg" class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 class="text-title-medium text-on-surface">{{ t('opml.exportTitle') }}</h2>
-          <p class="text-body-small text-on-surface-variant mt-1">{{ t('opml.exportDesc') }}</p>
+      <m3e-card variant="filled" class="opml-card">
+        <div slot="content" class="export-row">
+          <div>
+            <h2 class="md-title-medium card-title">{{ t('opml.exportTitle') }}</h2>
+            <p class="md-body-small card-desc">{{ t('opml.exportDesc') }}</p>
+          </div>
+          <m3e-button
+            variant="tonal"
+            :disabled="exporting"
+            class="shrink-btn"
+            @click="handleExport"
+          >
+            <LuDownload slot="icon" class="icon-sm" />
+            {{ exporting ? t('common.loading') : t('opml.exportBtn') }}
+          </m3e-button>
         </div>
-        <MdButton variant="tonal" :loading="exporting" class="shrink-0" @click="handleExport">
-          <LuDownload class="size-4" />
-          <span>{{ t('opml.exportBtn') }}</span>
-        </MdButton>
-      </MdCard>
+      </m3e-card>
 
-      <MdCard variant="filled" padding="lg" class="flex flex-col gap-4">
-        <div>
-          <h2 class="text-title-medium text-on-surface">{{ t('opml.importTitle') }}</h2>
-          <p class="text-body-small text-on-surface-variant mt-1">{{ t('opml.importDesc') }}</p>
+      <m3e-card variant="filled" class="opml-card">
+        <div slot="content" class="import-stack">
+          <div>
+            <h2 class="md-title-medium card-title">{{ t('opml.importTitle') }}</h2>
+            <p class="md-body-small card-desc">{{ t('opml.importDesc') }}</p>
+          </div>
+
+          <div class="file-row">
+            <m3e-button
+              variant="outlined"
+              size="small"
+              @click="fileInputRef?.click()"
+            >
+              <LuUpload slot="icon" class="icon-sm" />
+              {{ t('opml.selectFile') }}
+            </m3e-button>
+            <input
+              ref="fileInputRef"
+              type="file"
+              accept=".opml,.xml,text/xml,application/xml"
+              class="hidden-file"
+              @change="onFileChange"
+            />
+          </div>
+
+          <MdTextField
+            v-model="xmlText"
+            multiline
+            :rows="8"
+            :placeholder="t('opml.pastePlaceholder')"
+          />
+
+          <div class="import-actions">
+            <m3e-button
+              variant="filled"
+              :disabled="!xmlText.trim() || importing"
+              @click="handleImport"
+            >
+              <LuUpload slot="icon" class="icon-sm" />
+              {{ importing ? t('common.loading') : t('opml.importBtn') }}
+            </m3e-button>
+          </div>
         </div>
-
-        <label
-          class="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-corner-full border border-outline text-label-large text-primary hover:bg-primary/8 cursor-pointer self-start"
-        >
-          <LuUpload class="size-4" />
-          <span>{{ t('opml.selectFile') }}</span>
-          <input type="file" accept=".opml,.xml,text/xml,application/xml" class="hidden" @change="onFileChange" />
-        </label>
-
-        <MdTextField
-          v-model="xmlText"
-          multiline
-          :rows="8"
-          :placeholder="t('opml.pastePlaceholder')"
-        />
-
-        <div class="flex justify-end">
-          <MdButton :disabled="!xmlText.trim()" :loading="importing" @click="handleImport">
-            <LuUpload class="size-4" />
-            <span>{{ t('opml.importBtn') }}</span>
-          </MdButton>
-        </div>
-      </MdCard>
+      </m3e-card>
     </div>
   </div>
 </template>
+
+<style scoped>
+.opml-page {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+}
+
+@media (min-width: 600px) {
+  .opml-page {
+    padding: 1.5rem;
+  }
+}
+
+@media (min-width: 1200px) {
+  .opml-page {
+    padding: 2rem;
+  }
+}
+
+.opml-embedded {
+  width: 100%;
+}
+
+.opml-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.opml-container {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.page-title {
+  display: none;
+  color: var(--md-sys-color-on-surface);
+  font-weight: 500;
+}
+
+@media (min-width: 600px) {
+  .page-title {
+    display: block;
+  }
+}
+
+.page-sub {
+  color: var(--md-sys-color-on-surface-variant);
+  margin-top: 0.25rem;
+}
+
+.opml-card {
+  width: 100%;
+  --m3e-filled-card-container-color: var(--md-sys-color-surface-container-low);
+}
+
+.export-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0.5rem;
+}
+
+@media (min-width: 600px) {
+  .export-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.import-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0.5rem;
+}
+
+.card-title {
+  color: var(--md-sys-color-on-surface);
+}
+
+.card-desc {
+  color: var(--md-sys-color-on-surface-variant);
+  margin-top: 0.25rem;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+}
+
+.hidden-file {
+  display: none;
+}
+
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.shrink-btn {
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+
+@media (min-width: 600px) {
+  .shrink-btn {
+    align-self: center;
+  }
+}
+
+.icon-sm {
+  width: 1rem;
+  height: 1rem;
+}
+</style>
