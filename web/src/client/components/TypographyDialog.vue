@@ -200,7 +200,7 @@ function onClosed(): void {
 
 <style scoped>
 .typography-dialog {
-  --m3e-dialog-max-width: 36rem;
+  --m3e-dialog-max-width: min(36rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
 }
 

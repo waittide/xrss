@@ -1314,17 +1314,17 @@ function onMarketSearchInput(ev: Event): void {
 }
 
 .editor-dialog {
-  --m3e-dialog-max-width: 48rem;
+  --m3e-dialog-max-width: min(48rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(22rem, calc(100vw - 2rem));
 }
 
 .test-dialog {
-  --m3e-dialog-max-width: 42rem;
+  --m3e-dialog-max-width: min(42rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(22rem, calc(100vw - 2rem));
 }
 
 .std-dialog {
-  --m3e-dialog-max-width: 34rem;
+  --m3e-dialog-max-width: min(34rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
 }
 

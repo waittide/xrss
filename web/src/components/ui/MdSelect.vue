@@ -226,18 +226,21 @@ onBeforeUnmount(() => {
 
   <!-- Searchable rich select (used for 100+ system font pickers with live font previews) -->
   <div v-else class="searchable-select">
-    <span v-if="label" class="searchable-label md-label-medium">{{ label }}</span>
     <button
       ref="triggerRef"
       type="button"
       role="combobox"
       :aria-expanded="open"
+      :aria-label="label || placeholder"
       :disabled="disabled"
       class="searchable-trigger"
       :class="{ 'is-open': open }"
       @click="toggleMenu"
       @keydown="onKeydown"
     >
+      <fieldset aria-hidden="true" class="searchable-outline">
+        <legend v-if="label" class="searchable-legend">{{ label }}</legend>
+      </fieldset>
       <span class="searchable-value">
         <img
           v-if="selectedOption?.iconSrc"
@@ -322,7 +325,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .m3e-select-field {
+  --m3e-form-field-width: 100%;
   width: 100%;
+  min-width: 0;
   display: block;
 }
 
@@ -356,41 +361,67 @@ onBeforeUnmount(() => {
 }
 
 .searchable-select {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
   width: 100%;
-}
-
-.searchable-label {
-  color: var(--md-sys-color-on-surface-variant);
-  padding-inline: 0.25rem;
+  min-width: 0;
 }
 
 .searchable-trigger {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   width: 100%;
-  min-height: 3.5rem;
+  height: 3.5rem;
   padding: 0 0.875rem;
+  border: none;
   border-radius: var(--md-sys-shape-corner-extra-small);
-  border: 1px solid var(--md-sys-color-outline);
   background: transparent;
   color: var(--md-sys-color-on-surface);
   cursor: pointer;
-  transition: border-color 150ms var(--md-sys-motion-easing-standard);
 }
 
-.searchable-trigger:hover:not(:disabled) {
+.searchable-outline {
+  position: absolute;
+  inset: -0.375rem 0 0 0;
+  margin: 0;
+  padding: 0 0.625rem;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  pointer-events: none;
+  text-align: left;
+  transition: border-color 150ms var(--md-sys-motion-easing-standard),
+    border-width 150ms var(--md-sys-motion-easing-standard);
+}
+
+.searchable-legend {
+  padding: 0 0.25rem;
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: 1;
+  color: var(--md-sys-color-on-surface-variant);
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.searchable-trigger:hover:not(:disabled) .searchable-outline {
   border-color: var(--md-sys-color-on-surface);
 }
 
-.searchable-trigger.is-open,
-.searchable-trigger:focus-visible {
+.searchable-trigger.is-open .searchable-outline,
+.searchable-trigger:focus-visible .searchable-outline {
   border-color: var(--md-sys-color-primary);
-  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+  border-width: 2px;
+}
+
+.searchable-trigger.is-open .searchable-legend,
+.searchable-trigger:focus-visible .searchable-legend {
+  color: var(--md-sys-color-primary);
+}
+
+.searchable-trigger:focus-visible {
   outline: none;
 }
 

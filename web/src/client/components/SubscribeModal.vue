@@ -326,7 +326,7 @@ function onClosed(): void {
 
 <style scoped>
 .subscribe-modal {
-  --m3e-dialog-max-width: 34rem;
+  --m3e-dialog-max-width: min(34rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
 }
 
@@ -334,12 +334,19 @@ function onClosed(): void {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-width: 0;
 }
 
 .url-discover-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
+}
+
+.url-discover-row > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .discover-btn {
@@ -407,6 +414,12 @@ function onClosed(): void {
   align-items: center;
   gap: 0.5rem;
   padding-top: 0.25rem;
+  min-width: 0;
+}
+
+.new-group-row > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .opml-actions {

@@ -40,7 +40,7 @@ function onClosed(): void {
 
 <style scoped>
 .confirm-dialog {
-  --m3e-dialog-max-width: 28rem;
+  --m3e-dialog-max-width: min(28rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(20rem, calc(100vw - 2rem));
 }
 

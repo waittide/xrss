@@ -58,7 +58,7 @@ async function onSubmit(): Promise<void> {
           <m3e-button
             type="submit"
             variant="filled"
-            size="large"
+            size="small"
             :disabled="submitting"
             class="submit-btn"
           >
@@ -125,5 +125,6 @@ async function onSubmit(): Promise<void> {
 .submit-btn {
   width: 100%;
   margin-top: 0.5rem;
+  --m3e-button-small-container-height: 2.75rem;
 }
 </style>

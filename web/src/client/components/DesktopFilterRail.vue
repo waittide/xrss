@@ -61,6 +61,7 @@ function formatBadge(count: number): string {
         <m3e-fab
           v-if="client.activeAccount?.kind !== 'fever'"
           size="small"
+          lowered
           variant="primary-container"
           :title="t('feeds.addFeed')"
           :aria-label="t('feeds.addFeed')"
@@ -121,19 +122,23 @@ function formatBadge(count: number): string {
   width: 5rem;
   --m3e-nav-rail-container-color: transparent;
   --m3e-nav-rail-compact-width: 5rem;
+  --m3e-nav-rail-inline-padding: 0px;
+  --m3e-nav-rail-top-space: 0.5rem;
 }
 
 .rail-top-actions {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.5rem;
-  padding-top: 0.5rem;
+  padding-top: 0.25rem;
   padding-bottom: 0.5rem;
 }
 
 .rail-divider {
   width: 2.5rem;
+  align-self: center;
   margin-block: 0.25rem 0.5rem;
 }
 

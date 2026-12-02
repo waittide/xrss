@@ -1352,7 +1352,7 @@ async function copyText(text: string): Promise<void> {
 }
 
 .std-dialog {
-  --m3e-dialog-max-width: 32rem;
+  --m3e-dialog-max-width: min(32rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
 }
 

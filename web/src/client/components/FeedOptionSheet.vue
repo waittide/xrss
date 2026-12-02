@@ -649,7 +649,7 @@ async function handleUnsubscribe(): Promise<void> {
 }
 
 .sub-dialog {
-  --m3e-dialog-max-width: 24rem;
+  --m3e-dialog-max-width: min(24rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(20rem, calc(100vw - 2rem));
 }
 

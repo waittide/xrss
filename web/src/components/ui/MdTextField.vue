@@ -79,7 +79,9 @@ function onInput(event: Event): void {
 
 <style scoped>
 .xrss-form-field {
+  --m3e-form-field-width: 100%;
   width: 100%;
+  min-width: 0;
   display: block;
 }
 

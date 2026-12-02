@@ -185,7 +185,7 @@ function onClosed(): void {
 
 <style scoped>
 .account-modal {
-  --m3e-dialog-max-width: 34rem;
+  --m3e-dialog-max-width: min(34rem, calc(100vw - 2rem));
   --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
 }
 
