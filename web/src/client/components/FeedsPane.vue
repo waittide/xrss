@@ -109,24 +109,69 @@ const ptr = usePullToRefresh(scrollRef, toRef(props, 'refreshing'), () => emit('
 
 const orderedCategories = computed(() => client.orderedCategories)
 
+const showStarredFiltered = computed(
+  () => client.filter === 'starred' && Boolean(client.sidebar.has_starred_counts),
+)
+
+function feedCountForFilter(feed: ClientFeedDto): number {
+  if (client.filter === 'unread') return feed.unread_count
+  if (client.filter === 'starred') return feed.starred_count ?? 0
+  if (client.filter === 'read') return feed.read_count ?? 0
+  return feed.unread_count + (feed.read_count ?? 0)
+}
+
+function categoryCountForFilter(cat: ClientCategoryDto): number {
+  if (client.filter === 'unread') return cat.unread_count
+  if (client.filter === 'starred') return cat.starred_count ?? 0
+  if (client.filter === 'read') return cat.read_count ?? 0
+  return cat.unread_count + (cat.read_count ?? 0)
+}
+
+function feedsInCategory(catId: string): ClientFeedDto[] {
+  const list = client.sidebar.feeds.filter((f) => f.category_id === catId)
+  if (!sortingGroups.value && showStarredFiltered.value) {
+    return list.filter((f) => (f.starred_count ?? 0) > 0)
+  }
+  return list
+}
+
+const visibleCategories = computed(() => {
+  if (sortingGroups.value || !showStarredFiltered.value) {
+    return orderedCategories.value
+  }
+  return orderedCategories.value.filter(
+    (c) => (c.starred_count ?? 0) > 0 || feedsInCategory(c.id).length > 0,
+  )
+})
+
 const allGroupsCollapsed = computed(
   () =>
-    orderedCategories.value.length > 0 &&
-    orderedCategories.value.every((c) => Boolean(collapsedCats.value[c.id])),
+    visibleCategories.value.length > 0 &&
+    visibleCategories.value.every((c) => Boolean(collapsedCats.value[c.id])),
+)
+
+const totalAllCount = computed(
+  () => client.sidebar.total_unread + (client.sidebar.total_read ?? 0),
 )
 
 const bannerMeta = computed(() => {
   if (client.filter === 'starred') {
+    const starTotal = client.sidebar.total_starred ?? 0
     return {
       title: '星标',
-      desc: '已收藏的文章',
+      desc: client.sidebar.has_starred_counts
+        ? starTotal > 0
+          ? `${starTotal} 篇星标`
+          : '暂无星标文章'
+        : '已收藏的文章',
       icon: LuStar,
     }
   }
   if (client.filter === 'read') {
+    const readTotal = client.sidebar.total_read ?? 0
     return {
       title: '已读',
-      desc: '已阅读的文章',
+      desc: readTotal > 0 ? `${readTotal} 篇已读` : '暂无已读文章',
       icon: LuCheckCheck,
     }
   }
@@ -143,8 +188,8 @@ const bannerMeta = computed(() => {
   return {
     title: '全部',
     desc:
-      client.sidebar.total_unread > 0
-        ? `${client.sidebar.total_unread} 篇未读 · ${client.sidebar.feeds.length} 个订阅源`
+      totalAllCount.value > 0
+        ? `${totalAllCount.value} 篇文章 · ${client.sidebar.feeds.length} 个订阅源`
         : `${client.sidebar.feeds.length} 个订阅源`,
     icon: LuLayers,
   }
@@ -156,9 +201,21 @@ const desktopAllDesc = computed(() => {
       ? `${client.sidebar.total_unread} 篇未读`
       : '全部已读'
   }
-  if (client.filter === 'starred') return '全部星标文章'
-  if (client.filter === 'read') return '全部已读文章'
-  return `${client.sidebar.feeds.length} 个订阅源`
+  if (client.filter === 'starred') {
+    const starTotal = client.sidebar.total_starred ?? 0
+    return client.sidebar.has_starred_counts
+      ? starTotal > 0
+        ? `${starTotal} 篇星标`
+        : '暂无星标文章'
+      : '全部星标文章'
+  }
+  if (client.filter === 'read') {
+    const readTotal = client.sidebar.total_read ?? 0
+    return readTotal > 0 ? `${readTotal} 篇已读` : '暂无已读文章'
+  }
+  return totalAllCount.value > 0
+    ? `${totalAllCount.value} 篇文章`
+    : `${client.sidebar.feeds.length} 个订阅源`
 })
 
 function scrollToTop(): void {
@@ -312,10 +369,6 @@ function onSortRowPointerDown(catId: string, idx: number, e: PointerEvent): void
 
 function toggleCategoryCollapse(catId: string): void {
   collapsedCats.value[catId] = !collapsedCats.value[catId]
-}
-
-function feedsInCategory(catId: string): ClientFeedDto[] {
-  return client.sidebar.feeds.filter((f) => f.category_id === catId)
 }
 
 function feedInitial(title: string): string {
@@ -579,7 +632,15 @@ function onScrollMouseUp(): void {
 
           <!-- Group Cards with Feeds -->
           <template v-else>
-            <div v-for="cat in orderedCategories" :key="cat.id" class="group-card">
+            <MdEmptyState
+              v-if="showStarredFiltered && visibleCategories.length === 0 && client.sidebar.feeds.length > 0"
+              title="暂无星标文章"
+              description="在阅读文章时点击星标，即可在此快速查看收藏内容。"
+            >
+              <template #icon><LuStar class="icon-lg" /></template>
+            </MdEmptyState>
+
+            <div v-for="cat in visibleCategories" :key="cat.id" class="group-card">
               <div
                 class="group-header"
                 :class="{
@@ -605,8 +666,8 @@ function onScrollMouseUp(): void {
                   >
                     <LuMoreVertical class="icon-xs" />
                   </button>
-                  <span v-if="cat.unread_count > 0" class="unread-pill md-label-small">
-                    {{ cat.unread_count }}
+                  <span v-if="categoryCountForFilter(cat) > 0" class="unread-pill md-label-small">
+                    {{ categoryCountForFilter(cat) }}
                   </span>
                   <button
                     v-if="feedsInCategory(cat.id).length > 0"
@@ -661,11 +722,11 @@ function onScrollMouseUp(): void {
                     <LuMoreVertical class="icon-xs" />
                   </button>
                   <span
-                    v-if="feed.unread_count > 0"
+                    v-if="feedCountForFilter(feed) > 0"
                     class="unread-pill md-label-small"
                     :class="{ 'is-on-selected': !settingsOpen && client.selectedFeedId === feed.id }"
                   >
-                    {{ feed.unread_count }}
+                    {{ feedCountForFilter(feed) }}
                   </span>
                 </div>
               </div>

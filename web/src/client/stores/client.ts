@@ -156,7 +156,14 @@ interface CachedEntryPage {
 }
 
 function emptySidebar(): ClientSidebarDto {
-  return { total_unread: 0, categories: [], feeds: [] }
+  return {
+    total_unread: 0,
+    total_read: 0,
+    total_starred: 0,
+    has_starred_counts: false,
+    categories: [],
+    feeds: [],
+  }
 }
 
 function loadSidebarCacheMap(): Map<string, ClientSidebarDto> {
@@ -347,6 +354,13 @@ export const useClientStore = defineStore('xrss-client', () => {
     saveEntriesCacheMap(entriesCache)
   }
 
+  function entryMatchesFilter(entry: ClientEntryDto, f: FlowFilter): boolean {
+    if (f === 'unread') return entry.status === 'unread'
+    if (f === 'read') return entry.status === 'read'
+    if (f === 'starred') return entry.starred
+    return entry.status !== 'removed'
+  }
+
   function patchCachedEntry(
     accountId: string,
     entryId: string,
@@ -358,9 +372,18 @@ export const useClientStore = defineStore('xrss-client', () => {
       if (!key.startsWith(prefix)) continue
       const idx = page.entries.findIndex((e) => e.id === entryId)
       if (idx === -1) continue
-      const nextEntries = page.entries.slice()
-      nextEntries[idx] = updater(nextEntries[idx]!)
-      page.entries = nextEntries
+      const updated = updater(page.entries[idx]!)
+      const scopeFilter = key.split('|')[1] as FlowFilter | undefined
+      if (scopeFilter && !entryMatchesFilter(updated, scopeFilter)) {
+        const nextEntries = page.entries.slice()
+        nextEntries.splice(idx, 1)
+        page.entries = nextEntries
+        page.total = Math.max(0, page.total - 1)
+      } else {
+        const nextEntries = page.entries.slice()
+        nextEntries[idx] = updated
+        page.entries = nextEntries
+      }
       touched = true
     }
     if (touched) {
@@ -368,17 +391,71 @@ export const useClientStore = defineStore('xrss-client', () => {
     }
   }
 
+  function pruneCurrentFilterEntries(): void {
+    const f = filter.value
+    if (f === 'all') return
+    const prevLen = entries.value.length
+    const kept = entries.value.filter((e) => entryMatchesFilter(e, f))
+    const removed = prevLen - kept.length
+    if (removed > 0) {
+      entries.value = kept
+      totalEntries.value = Math.max(kept.length, totalEntries.value - removed)
+      const scopeKey = currentEntriesScopeKey()
+      if (lastEntriesScopeKey === scopeKey) {
+        writeEntriesCache(scopeKey, totalEntries.value, kept)
+      }
+    }
+  }
+
   function applyOptimisticUnreadDelta(feedId: string, categoryId: string, delta: number): void {
     if (delta === 0) return
     const cur = sidebar.value
     const nextFeeds = cur.feeds.map((f) =>
-      f.id === feedId ? { ...f, unread_count: Math.max(0, f.unread_count + delta) } : f,
+      f.id === feedId
+        ? {
+            ...f,
+            unread_count: Math.max(0, f.unread_count + delta),
+            read_count: Math.max(0, (f.read_count ?? 0) - delta),
+          }
+        : f,
     )
     const nextCats = cur.categories.map((c) =>
-      c.id === categoryId ? { ...c, unread_count: Math.max(0, c.unread_count + delta) } : c,
+      c.id === categoryId
+        ? {
+            ...c,
+            unread_count: Math.max(0, c.unread_count + delta),
+            read_count: Math.max(0, (c.read_count ?? 0) - delta),
+          }
+        : c,
     )
     const nextSidebar: ClientSidebarDto = {
+      ...cur,
       total_unread: Math.max(0, cur.total_unread + delta),
+      total_read: Math.max(0, (cur.total_read ?? 0) - delta),
+      categories: nextCats,
+      feeds: nextFeeds,
+    }
+    sidebar.value = nextSidebar
+    sidebarCache.set(activeAccountId.value, nextSidebar)
+    saveSidebarCacheMap(sidebarCache)
+  }
+
+  function applyOptimisticStarDelta(feedId: string, categoryId: string, delta: number): void {
+    if (delta === 0) return
+    const cur = sidebar.value
+    const nextFeeds = cur.feeds.map((f) =>
+      f.id === feedId
+        ? { ...f, starred_count: Math.max(0, (f.starred_count ?? 0) + delta) }
+        : f,
+    )
+    const nextCats = cur.categories.map((c) =>
+      c.id === categoryId
+        ? { ...c, starred_count: Math.max(0, (c.starred_count ?? 0) + delta) }
+        : c,
+    )
+    const nextSidebar: ClientSidebarDto = {
+      ...cur,
+      total_starred: Math.max(0, (cur.total_starred ?? 0) + delta),
       categories: nextCats,
       feeds: nextFeeds,
     }
@@ -680,21 +757,25 @@ export const useClientStore = defineStore('xrss-client', () => {
     const prev = entry.starred
     const next = !prev
     const accountId = activeAccountId.value
+    const delta = next ? 1 : -1
 
     entry.starred = next
     if (selectedEntry.value?.id === entry.id) {
       selectedEntry.value = { ...entry, starred: next }
     }
     patchCachedEntry(accountId, entry.id, (item) => ({ ...item, starred: next }))
+    applyOptimisticStarDelta(entry.feed_id, entry.category_id, delta)
 
     try {
       await clientApi.setEntryStar(accountId, entry.id, next)
+      void loadSidebar()
     } catch (err) {
       entry.starred = prev
       if (selectedEntry.value?.id === entry.id) {
         selectedEntry.value = { ...entry, starred: prev }
       }
       patchCachedEntry(accountId, entry.id, (item) => ({ ...item, starred: prev }))
+      applyOptimisticStarDelta(entry.feed_id, entry.category_id, -delta)
       throw err
     }
   }
@@ -806,6 +887,7 @@ export const useClientStore = defineStore('xrss-client', () => {
     openEntry,
     setStatus,
     toggleStar,
+    pruneCurrentFilterEntries,
     fetchFullContent,
     markCurrentScopeRead,
     refreshCurrentAccount,

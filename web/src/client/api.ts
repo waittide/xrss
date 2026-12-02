@@ -17,6 +17,8 @@ export interface ClientCategoryDto {
   id: string
   title: string
   unread_count: number
+  read_count?: number
+  starred_count?: number
 }
 
 export interface ClientFeedDto {
@@ -28,11 +30,16 @@ export interface ClientFeedDto {
   site_url: string
   icon_url: string | null
   unread_count: number
+  read_count?: number
+  starred_count?: number
   crawler?: boolean
 }
 
 export interface ClientSidebarDto {
   total_unread: number
+  total_read?: number
+  total_starred?: number
+  has_starred_counts?: boolean
   categories: ClientCategoryDto[]
   feeds: ClientFeedDto[]
 }

@@ -313,6 +313,37 @@ async function selectDesktopFilter(next: FlowFilter): Promise<void> {
   await client.loadEntries(0, false)
 }
 
+const SPLIT_RATIO_KEY = 'xrss.split_ratio'
+function loadSplitRatio(): number {
+  try {
+    const raw = Number(localStorage.getItem(SPLIT_RATIO_KEY))
+    if (Number.isFinite(raw) && raw >= 22 && raw <= 52) return raw
+  } catch {
+    // ignore
+  }
+  return 33
+}
+const splitRatio = ref<number>(loadSplitRatio())
+
+function onSplitPaneChange(ev: Event): void {
+  const raw = Number((ev.target as { value?: number | string }).value)
+  if (!Number.isFinite(raw)) return
+  const clamped = Math.min(52, Math.max(22, Math.round(raw * 10) / 10))
+  splitRatio.value = clamped
+  try {
+    localStorage.setItem(SPLIT_RATIO_KEY, String(clamped))
+  } catch {
+    // ignore
+  }
+}
+
+watch(mobileShowReading, (shown, prev) => {
+  if (prev && !shown) {
+    stopTts()
+    client.pruneCurrentFilterEntries()
+  }
+})
+
 async function handleOpenEntry(entry: ClientEntryDto): Promise<void> {
   stopTts()
   if (isCompactViewport.value) {
@@ -449,10 +480,11 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     <m3e-split-pane
       v-else-if="!isCompactViewport"
       class="desktop-split-pane"
-      value="33"
-      min="22"
-      max="52"
+      :value="splitRatio"
+      :min="22"
+      :max="52"
       label="调整文章列表与阅读栏宽度"
+      @change="onSplitPaneChange"
     >
       <div slot="start" class="split-slot">
         <FeedsPane
@@ -607,7 +639,12 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   flex: 1;
   min-width: 0;
   height: 100%;
-  --m3e-split-pane-drag-handle-container-width: 14px;
+  --m3e-split-pane-drag-handle-container-width: 10px;
+  --m3e-split-pane-drag-handle-width: 3px;
+  --m3e-split-pane-drag-handle-height: 36px;
+  --m3e-split-pane-drag-handle-pressed-width: 5px;
+  --m3e-split-pane-drag-handle-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
+  --m3e-split-pane-drag-handle-pressed-color: var(--md-sys-color-primary);
 }
 
 .split-slot {

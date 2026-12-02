@@ -603,7 +603,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                       <span class="slider-label">字号</span>
                       <span class="slider-val">{{ client.readerPrefs.fontSize }}px</span>
                     </div>
-                    <m3e-slider min="14" max="24" step="1" labelled size="small" class="full-slider">
+                    <m3e-slider :min="14" :max="24" :step="1" labelled size="small" class="full-slider">
                       <m3e-slider-thumb
                         aria-label="字号"
                         :value="client.readerPrefs.fontSize"
@@ -617,7 +617,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                       <span class="slider-label">行高</span>
                       <span class="slider-val">{{ client.readerPrefs.lineHeight.toFixed(1) }}</span>
                     </div>
-                    <m3e-slider min="1.4" max="2.2" step="0.1" labelled size="small" class="full-slider">
+                    <m3e-slider :min="1.4" :max="2.2" :step="0.1" labelled size="small" class="full-slider">
                       <m3e-slider-thumb
                         aria-label="行高"
                         :value="client.readerPrefs.lineHeight"
@@ -631,7 +631,7 @@ async function removeAccount(acc: PublicAccountDto): Promise<void> {
                       <span class="slider-label">图片圆角</span>
                       <span class="slider-val">{{ client.readerPrefs.imageBorderRadius }}px</span>
                     </div>
-                    <m3e-slider min="0" max="32" step="2" labelled size="small" class="full-slider">
+                    <m3e-slider :min="0" :max="32" :step="2" labelled size="small" class="full-slider">
                       <m3e-slider-thumb
                         aria-label="图片圆角"
                         :value="client.readerPrefs.imageBorderRadius"

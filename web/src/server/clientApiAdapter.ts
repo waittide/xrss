@@ -71,6 +71,8 @@ export function installServerClientApi(): void {
         id: String(c.id),
         title: c.title,
         unread_count: c.unread_count,
+        read_count: c.read_count ?? 0,
+        starred_count: c.starred_count ?? 0,
       }))
       const mappedFeeds: ClientFeedDto[] = feeds.map((f) => ({
         id: String(f.id),
@@ -81,10 +83,21 @@ export function installServerClientApi(): void {
         site_url: f.site_url,
         icon_url: f.icon_id ? `/api/v1/icons/${f.icon_id}` : null,
         unread_count: f.unread_count,
+        read_count: f.read_count ?? 0,
+        starred_count: f.starred_count ?? 0,
         crawler: f.crawler,
       }))
       const total_unread = mappedFeeds.reduce((sum, f) => sum + f.unread_count, 0)
-      return { total_unread, categories: mappedCats, feeds: mappedFeeds }
+      const total_read = mappedFeeds.reduce((sum, f) => sum + (f.read_count ?? 0), 0)
+      const total_starred = mappedFeeds.reduce((sum, f) => sum + (f.starred_count ?? 0), 0)
+      return {
+        total_unread,
+        total_read,
+        total_starred,
+        has_starred_counts: true,
+        categories: mappedCats,
+        feeds: mappedFeeds,
+      }
     },
     listEntries: async (_accountId, query): Promise<ClientEntryPageDto> => {
       const page = await apiRequest<EntryPageDto>('/api/v1/entries', {

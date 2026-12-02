@@ -59,6 +59,8 @@ export interface CategoryDto {
   hide_globally: boolean
   feed_count: number
   unread_count: number
+  read_count?: number
+  starred_count?: number
   created_at: string
   updated_at: string
 }
@@ -88,6 +90,7 @@ export interface FeedDto {
   hide_globally: boolean
   unread_count: number
   read_count: number
+  starred_count?: number
   created_at: string
   updated_at: string
 }
