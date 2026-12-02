@@ -4,16 +4,7 @@ import vue from '@vitejs/plugin-vue'
 import type { PluginOption } from 'vite'
 
 export function createSharedPlugins(): PluginOption[] {
-  return [
-    vue({
-      template: {
-        compilerOptions: {
-          isCustomElement: (tag) => tag.startsWith('m3e-'),
-        },
-      },
-    }),
-    tailwindcss(),
-  ]
+  return [vue(), tailwindcss()]
 }
 
 export function createSharedAlias(metaUrl: string): Record<string, string> {
@@ -43,18 +34,6 @@ export function matchVendorChunk(id: string): string | undefined {
     id.includes('/node_modules/clsx/')
   ) {
     return 'ui-vendor'
-  }
-  if (
-    id.includes('/node_modules/lit/') ||
-    id.includes('/node_modules/@lit/') ||
-    id.includes('/node_modules/lit-html/') ||
-    id.includes('/node_modules/lit-element/') ||
-    id.includes('/node_modules/@m3e/web/dist/core')
-  ) {
-    return 'm3e-core'
-  }
-  if (id.includes('/node_modules/@m3e/')) {
-    return 'm3e-vendor'
   }
   return undefined
 }

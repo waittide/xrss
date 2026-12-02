@@ -15,12 +15,3 @@ export { default as Slider } from './Slider.vue'
 export { default as Switch } from './Switch.vue'
 export { default as Textarea } from './Textarea.vue'
 export { default as ToastHost } from './ToastHost.vue'
-
-// Transitional legacy exports (removed in Phase 4 once all views finish migrating)
-export { default as MdColorPicker } from './MdColorPicker.vue'
-export { default as MdConfirmHost } from './MdConfirmHost.vue'
-export { default as MdEmptyState } from './MdEmptyState.vue'
-export { default as MdSelect } from './MdSelect.vue'
-export type { MdSelectOption } from './MdSelect.vue'
-export { default as MdSnackbarHost } from './MdSnackbarHost.vue'
-export { default as MdTextField } from './MdTextField.vue'

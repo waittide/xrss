@@ -1,6 +1,5 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import '@/m3e'
 import { i18n } from '@/i18n'
 import '@/styles/main.css'
 import { setupAutoHideScrollbars } from '@/utils/autoHideScrollbars'
