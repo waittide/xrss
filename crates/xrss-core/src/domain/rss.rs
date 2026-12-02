@@ -218,6 +218,8 @@ pub struct FeedSummary {
 pub struct FeedCounters {
     pub reads: HashMap<i64, u64>,
     pub unreads: HashMap<i64, u64>,
+    #[serde(default)]
+    pub starred: HashMap<i64, u64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

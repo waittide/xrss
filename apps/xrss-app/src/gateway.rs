@@ -958,14 +958,24 @@ async fn local_sidebar(state: &ClientGatewayState) -> anyhow::Result<ClientSideb
 
     let cat_titles: HashMap<i64, String> = cats.iter().map(|c| (c.id, c.title.clone())).collect();
     let mut cat_unreads: HashMap<i64, u64> = HashMap::new();
+    let mut cat_reads: HashMap<i64, u64> = HashMap::new();
+    let mut cat_starred: HashMap<i64, u64> = HashMap::new();
     let mut total_unread = 0u64;
+    let mut total_read = 0u64;
+    let mut total_starred = 0u64;
 
     let feeds: Vec<ClientFeed> = feeds_raw
         .into_iter()
         .map(|f| {
             let u = counters.unreads.get(&f.id).copied().unwrap_or(0);
+            let r = counters.reads.get(&f.id).copied().unwrap_or(0);
+            let s = counters.starred.get(&f.id).copied().unwrap_or(0);
             total_unread += u;
+            total_read += r;
+            total_starred += s;
             *cat_unreads.entry(f.category_id).or_insert(0) += u;
+            *cat_reads.entry(f.category_id).or_insert(0) += r;
+            *cat_starred.entry(f.category_id).or_insert(0) += s;
             ClientFeed {
                 id: f.id.to_string(),
                 category_id: f.category_id.to_string(),
@@ -978,6 +988,8 @@ async fn local_sidebar(state: &ClientGatewayState) -> anyhow::Result<ClientSideb
                 site_url: f.site_url,
                 icon_url: f.icon_id.map(|id| format!("/_app/icons/{id}")),
                 unread_count: u,
+                read_count: r,
+                starred_count: s,
                 crawler: f.crawler,
             }
         })
@@ -989,11 +1001,16 @@ async fn local_sidebar(state: &ClientGatewayState) -> anyhow::Result<ClientSideb
             id: c.id.to_string(),
             title: c.title,
             unread_count: cat_unreads.get(&c.id).copied().unwrap_or(0),
+            read_count: cat_reads.get(&c.id).copied().unwrap_or(0),
+            starred_count: cat_starred.get(&c.id).copied().unwrap_or(0),
         })
         .collect();
 
     Ok(ClientSidebar {
         total_unread,
+        total_read,
+        total_starred,
+        has_starred_counts: true,
         categories,
         feeds,
     })

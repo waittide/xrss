@@ -296,7 +296,10 @@ impl RssStore {
             match m.status.as_str() {
                 "unread" => *counters.unreads.entry(m.feed_id).or_insert(0) += 1,
                 "read" => *counters.reads.entry(m.feed_id).or_insert(0) += 1,
-                _ => {}
+                _ => continue,
+            }
+            if m.starred {
+                *counters.starred.entry(m.feed_id).or_insert(0) += 1;
             }
         }
         if let Ok(mut guard) = self.counters_cache.write() {

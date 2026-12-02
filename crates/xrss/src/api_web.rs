@@ -124,6 +124,7 @@ fn format_web_feed(
     categories: &HashMap<i64, Category>,
     unreads: &HashMap<i64, u64>,
     reads: &HashMap<i64, u64>,
+    starred: &HashMap<i64, u64>,
 ) -> Value {
     let cat_title = categories
         .get(&f.category_id)
@@ -154,6 +155,7 @@ fn format_web_feed(
         "hide_globally": f.hide_globally,
         "unread_count": unreads.get(&f.id).copied().unwrap_or(0),
         "read_count": reads.get(&f.id).copied().unwrap_or(0),
+        "starred_count": starred.get(&f.id).copied().unwrap_or(0),
         "created_at": f.created_at.to_string(),
         "updated_at": f.updated_at.to_string(),
     })
@@ -521,10 +523,16 @@ async fn list_categories_handler(
 
     let mut feed_counts: HashMap<i64, usize> = HashMap::new();
     let mut unread_counts: HashMap<i64, u64> = HashMap::new();
+    let mut read_counts: HashMap<i64, u64> = HashMap::new();
+    let mut starred_counts: HashMap<i64, u64> = HashMap::new();
     for f in feeds {
         *feed_counts.entry(f.category_id).or_insert(0) += 1;
         let u = counters.unreads.get(&f.id).copied().unwrap_or(0);
+        let r = counters.reads.get(&f.id).copied().unwrap_or(0);
+        let s = counters.starred.get(&f.id).copied().unwrap_or(0);
         *unread_counts.entry(f.category_id).or_insert(0) += u;
+        *read_counts.entry(f.category_id).or_insert(0) += r;
+        *starred_counts.entry(f.category_id).or_insert(0) += s;
     }
 
     let list = categories
@@ -537,6 +545,8 @@ async fn list_categories_handler(
                 "hide_globally": c.hide_globally,
                 "feed_count": feed_counts.get(&c.id).copied().unwrap_or(0),
                 "unread_count": unread_counts.get(&c.id).copied().unwrap_or(0),
+                "read_count": read_counts.get(&c.id).copied().unwrap_or(0),
+                "starred_count": starred_counts.get(&c.id).copied().unwrap_or(0),
                 "created_at": c.created_at.to_string(),
                 "updated_at": c.updated_at.to_string(),
             })
@@ -646,7 +656,15 @@ async fn list_feeds_handler(
     Ok(Json(
         feeds
             .iter()
-            .map(|f| format_web_feed(f, &cats, &counters.unreads, &counters.reads))
+            .map(|f| {
+                format_web_feed(
+                    f,
+                    &cats,
+                    &counters.unreads,
+                    &counters.reads,
+                    &counters.starred,
+                )
+            })
             .collect(),
     ))
 }
@@ -672,6 +690,7 @@ async fn create_feed_handler(
             &cats,
             &counters.unreads,
             &counters.reads,
+            &counters.starred,
         )),
     ))
 }
@@ -695,6 +714,7 @@ async fn get_feed_handler(
         &cats,
         &counters.unreads,
         &counters.reads,
+        &counters.starred,
     )))
 }
 
@@ -718,6 +738,7 @@ async fn update_feed_handler(
         &cats,
         &counters.unreads,
         &counters.reads,
+        &counters.starred,
     )))
 }
 

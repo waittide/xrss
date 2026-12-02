@@ -17,6 +17,10 @@ pub struct ClientCategory {
     pub id: String,
     pub title: String,
     pub unread_count: u64,
+    #[serde(default)]
+    pub read_count: u64,
+    #[serde(default)]
+    pub starred_count: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,12 +34,22 @@ pub struct ClientFeed {
     pub icon_url: Option<String>,
     pub unread_count: u64,
     #[serde(default)]
+    pub read_count: u64,
+    #[serde(default)]
+    pub starred_count: u64,
+    #[serde(default)]
     pub crawler: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClientSidebar {
     pub total_unread: u64,
+    #[serde(default)]
+    pub total_read: u64,
+    #[serde(default)]
+    pub total_starred: u64,
+    #[serde(default)]
+    pub has_starred_counts: bool,
     pub categories: Vec<ClientCategory>,
     pub feeds: Vec<ClientFeed>,
 }
@@ -895,9 +909,16 @@ impl RemoteSyncClient {
             .await?;
 
         let unreads = counters["unreads"].as_object();
+        let reads = counters["reads"].as_object();
+        let starred_map = counters["starred"].as_object();
+        let has_starred_counts = starred_map.is_some();
         let mut cat_unreads: HashMap<String, u64> = HashMap::new();
+        let mut cat_reads: HashMap<String, u64> = HashMap::new();
+        let mut cat_starred: HashMap<String, u64> = HashMap::new();
         let mut feeds = Vec::with_capacity(feeds_raw.len());
         let mut total_unread = 0u64;
+        let mut total_read = 0u64;
+        let mut total_starred = 0u64;
 
         for f in feeds_raw {
             let fid = f["id"].as_i64().unwrap_or(0).to_string();
@@ -907,8 +928,20 @@ impl RemoteSyncClient {
                 .and_then(|m| m.get(&fid))
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0);
+            let r = reads
+                .and_then(|m| m.get(&fid))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let s = starred_map
+                .and_then(|m| m.get(&fid))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
             total_unread += u;
+            total_read += r;
+            total_starred += s;
             *cat_unreads.entry(cid.clone()).or_insert(0) += u;
+            *cat_reads.entry(cid.clone()).or_insert(0) += r;
+            *cat_starred.entry(cid.clone()).or_insert(0) += s;
             feeds.push(ClientFeed {
                 id: fid,
                 category_id: cid,
@@ -918,6 +951,8 @@ impl RemoteSyncClient {
                 site_url: f["site_url"].as_str().unwrap_or_default().to_string(),
                 icon_url: None,
                 unread_count: u,
+                read_count: r,
+                starred_count: s,
                 crawler: f["crawler"].as_bool().unwrap_or(false),
             });
         }
@@ -927,16 +962,23 @@ impl RemoteSyncClient {
             .map(|c| {
                 let id = c["id"].as_i64().unwrap_or(0).to_string();
                 let u = cat_unreads.get(&id).copied().unwrap_or(0);
+                let r = cat_reads.get(&id).copied().unwrap_or(0);
+                let s = cat_starred.get(&id).copied().unwrap_or(0);
                 ClientCategory {
                     id,
                     title: c["title"].as_str().unwrap_or("All").to_string(),
                     unread_count: u,
+                    read_count: r,
+                    starred_count: s,
                 }
             })
             .collect();
 
         Ok(ClientSidebar {
             total_unread,
+            total_read,
+            total_starred,
+            has_starred_counts,
             categories,
             feeds,
         })
@@ -1095,6 +1137,8 @@ impl RemoteSyncClient {
                 site_url: f["site_url"].as_str().unwrap_or_default().to_string(),
                 icon_url: None,
                 unread_count: u,
+                read_count: 0,
+                starred_count: 0,
                 crawler: false,
             });
         }
@@ -1109,12 +1153,17 @@ impl RemoteSyncClient {
                     id: gid.to_string(),
                     title: g["title"].as_str().unwrap_or("All").to_string(),
                     unread_count: cat_unreads.get(&gid).copied().unwrap_or(0),
+                    read_count: 0,
+                    starred_count: 0,
                 }
             })
             .collect();
 
         Ok(ClientSidebar {
             total_unread: unread_ids.len() as u64,
+            total_read: 0,
+            total_starred: 0,
+            has_starred_counts: false,
             categories,
             feeds,
         })
@@ -1318,6 +1367,8 @@ impl RemoteSyncClient {
                     id: cid.clone(),
                     title: ctitle.clone(),
                     unread_count: 0,
+                    read_count: 0,
+                    starred_count: 0,
                 });
             cat.unread_count += u;
 
@@ -1330,6 +1381,8 @@ impl RemoteSyncClient {
                 site_url: s["htmlUrl"].as_str().unwrap_or_default().to_string(),
                 icon_url: None,
                 unread_count: u,
+                read_count: 0,
+                starred_count: 0,
                 crawler: false,
             });
         }
@@ -1340,6 +1393,9 @@ impl RemoteSyncClient {
 
         Ok(ClientSidebar {
             total_unread,
+            total_read: 0,
+            total_starred: 0,
+            has_starred_counts: false,
             categories,
             feeds,
         })
