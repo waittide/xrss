@@ -8,7 +8,7 @@ import {
   LuStar,
   LuX,
 } from 'vue-icons-plus/lu'
-import { MdEmptyState } from '@/components/ui'
+import { Button, EmptyState } from '@/components/ui'
 import type { ClientEntryDto } from '../api'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 import { useClientStore, type FlowFilter } from '../stores/client'
@@ -37,7 +37,12 @@ const searchOpen = ref(false)
 const ptr = usePullToRefresh(scrollRef, toRef(props, 'refreshing'), () => emit('refresh'))
 
 watch(
-  [() => client.activeAccountId, () => client.selectedFeedId, () => client.selectedCategoryId, () => client.filter],
+  [
+    () => client.activeAccountId,
+    () => client.selectedFeedId,
+    () => client.selectedCategoryId,
+    () => client.filter,
+  ],
   () => {
     if (scrollRef.value) {
       scrollRef.value.scrollTop = 0
@@ -120,64 +125,81 @@ function formatTime(iso: string): string {
 </script>
 
 <template>
-  <section class="flow-pane">
-    <header class="flow-header">
-      <div class="header-left">
-        <m3e-icon-button title="返回订阅" aria-label="返回订阅" @click="emit('back')">
-          <LuArrowLeft class="icon-md" />
-        </m3e-icon-button>
-        <div class="header-titles">
-          <h2 class="md-title-medium scope-title">{{ scopeTitle }}</h2>
-          <p v-if="client.totalEntries > 0" class="md-label-small scope-count">
+  <section class="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background text-foreground">
+    <!-- Top Header -->
+    <header
+      class="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-2.5 pt-[calc(0.375rem+var(--safe-area-top))] pb-2 select-none"
+    >
+      <div class="flex items-center gap-1.5 min-w-0">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="返回订阅"
+          aria-label="返回订阅"
+          @click="emit('back')"
+        >
+          <LuArrowLeft class="size-4.5" />
+        </Button>
+        <div class="min-w-0">
+          <h2 class="truncate text-sm font-semibold text-foreground leading-tight">
+            {{ scopeTitle }}
+          </h2>
+          <p v-if="client.totalEntries > 0" class="text-[11px] text-muted-foreground leading-tight mt-0.5">
             {{ client.totalEntries }} 篇文章
           </p>
         </div>
       </div>
 
-      <div class="header-actions">
-        <m3e-icon-button
+      <div class="flex items-center gap-0.5 shrink-0">
+        <Button
+          :variant="searchOpen ? 'secondary' : 'ghost'"
+          size="icon-sm"
           title="搜索"
           aria-label="搜索"
-          :variant="searchOpen ? 'tonal' : 'standard'"
           @click="toggleSearch"
         >
-          <LuSearch class="icon-sm" />
-        </m3e-icon-button>
-        <m3e-icon-button
+          <LuSearch class="size-4" />
+        </Button>
+        <Button
           v-if="client.filter !== 'read'"
+          variant="ghost"
+          size="icon-sm"
           title="全部标为已读"
           aria-label="全部标为已读"
           @click="emit('markScopeRead')"
         >
-          <LuCheckCheck class="icon-sm" />
-        </m3e-icon-button>
+          <LuCheckCheck class="size-4" />
+        </Button>
       </div>
     </header>
 
-    <!-- Search Bar -->
-    <div v-if="searchOpen" class="search-wrap">
-      <m3e-search-bar
-        class="flow-search-bar"
-        clearable
-        clear-label="清除搜索"
-        @clear="onSearchClear"
-      >
-        <LuSearch slot="leading" class="icon-sm search-icon" aria-hidden="true" />
+    <!-- Inline Search Input -->
+    <div v-if="searchOpen" class="shrink-0 border-b border-border px-3 py-2">
+      <div class="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring">
+        <LuSearch class="size-3.5 text-muted-foreground shrink-0" />
         <input
           ref="searchInputRef"
-          slot="input"
           type="search"
           :value="client.search"
           placeholder="搜索文章标题或正文..."
           aria-label="搜索文章"
+          class="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           @input="onSearchInput"
         />
-        <LuX slot="clear-icon" class="icon-sm search-icon" aria-hidden="true" />
-      </m3e-search-bar>
+        <button
+          v-if="client.search"
+          type="button"
+          aria-label="清除搜索"
+          class="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground cursor-pointer"
+          @click="onSearchClear"
+        >
+          <LuX class="size-3.5" />
+        </button>
+      </div>
     </div>
 
     <!-- Scrollable Pull-to-Refresh Flow -->
-    <div class="scroll-stage">
+    <div class="relative flex-1 min-h-0 overflow-hidden">
       <PullRefreshIndicator
         :pull-distance="ptr.pullDistance.value"
         :progress="ptr.progress.value"
@@ -187,7 +209,7 @@ function formatTime(iso: string): string {
 
       <div
         ref="scrollRef"
-        class="scroll-body"
+        class="h-full overflow-y-auto pb-4 overscroll-y-contain"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
@@ -202,63 +224,77 @@ function formatTime(iso: string): string {
       >
         <div
           v-if="client.loadingEntries && !client.entries.length"
-          class="skeleton-list"
+          class="flex flex-col gap-2 p-3"
           aria-busy="true"
         >
-          <div v-for="n in 6" :key="n" class="skeleton-card">
-            <div class="skel-top">
-              <div class="skel-bar skel-feed" />
-              <div class="skel-bar skel-time" />
+          <div
+            v-for="n in 6"
+            :key="n"
+            class="flex flex-col gap-2 rounded-lg border border-border bg-card p-3.5 animate-pulse"
+          >
+            <div class="flex items-center justify-between gap-4">
+              <div class="h-3 w-24 rounded-full bg-muted" />
+              <div class="h-3 w-10 rounded-full bg-muted" />
             </div>
-            <div class="skel-bar skel-title" />
-            <div class="skel-bar skel-excerpt" />
+            <div class="h-4 w-4/5 rounded bg-muted" />
+            <div class="h-3 w-2/3 rounded bg-muted/70" />
           </div>
         </div>
 
-        <MdEmptyState
+        <EmptyState
           v-else-if="!client.entries.length"
           title="暂无文章"
           description="下拉刷新获取最新内容，或切换筛选条件。"
         >
-          <template #icon><LuInbox class="icon-lg" /></template>
-        </MdEmptyState>
+          <template #icon><LuInbox class="size-6" /></template>
+        </EmptyState>
 
         <template v-else>
-          <div v-for="section in groupedEntries" :key="section.key" class="date-section">
-            <div class="sticky-date md-label-medium">{{ section.label }}</div>
+          <div v-for="section in groupedEntries" :key="section.key" class="pb-2 last:pb-0">
+            <div class="sticky top-0 z-10 bg-background/95 backdrop-blur-xs px-4 py-2 text-xs font-semibold text-muted-foreground">
+              {{ section.label }}
+            </div>
 
-            <div class="entry-cards">
+            <div class="flex flex-col gap-1.5 px-2.5">
               <button
                 v-for="entry in section.entries"
                 :key="entry.id"
                 type="button"
-                class="entry-card"
-                :class="{
-                  'is-selected': client.selectedEntry?.id === entry.id,
-                  'is-read': entry.status === 'read' && client.selectedEntry?.id !== entry.id,
-                }"
+                class="entry-card flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors cursor-pointer"
+                :class="[
+                  client.selectedEntry?.id === entry.id
+                    ? 'border-primary/30 bg-accent'
+                    : 'border-border/70 bg-card hover:bg-accent/60',
+                  entry.status === 'read' && client.selectedEntry?.id !== entry.id ? 'opacity-65' : '',
+                ]"
                 @click="emit('openEntry', entry)"
               >
-                <div class="entry-main">
-                  <div class="entry-meta md-label-small">
-                    <span class="meta-feed">
-                      <span v-if="entry.status === 'unread'" class="unread-dot" />
-                      <span class="feed-name">{{ entry.feed_title }}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span class="inline-flex items-center gap-1.5 min-w-0 font-medium">
+                      <span
+                        v-if="entry.status === 'unread'"
+                        class="size-1.5 rounded-full bg-primary shrink-0"
+                      />
+                      <span class="truncate">{{ entry.feed_title }}</span>
                     </span>
-                    <span class="meta-right">
-                      <LuStar v-if="entry.starred" class="star-icon" />
+                    <span class="inline-flex items-center gap-1 shrink-0 tabular-nums">
+                      <LuStar v-if="entry.starred" class="size-3.5 fill-primary text-primary" />
                       <span>{{ formatTime(entry.published_at) }}</span>
                     </span>
                   </div>
 
                   <h3
-                    class="md-title-small entry-title"
-                    :class="{ 'is-unread': entry.status === 'unread' }"
+                    class="entry-title line-clamp-2 text-sm leading-snug text-foreground"
+                    :class="entry.status === 'unread' ? 'font-semibold' : 'font-normal'"
                   >
                     {{ entry.title }}
                   </h3>
 
-                  <p v-if="entryExcerpt(entry)" class="md-body-small entry-excerpt">
+                  <p
+                    v-if="entryExcerpt(entry)"
+                    class="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground"
+                  >
                     {{ entryExcerpt(entry) }}
                   </p>
                 </div>
@@ -268,327 +304,30 @@ function formatTime(iso: string): string {
                   :src="entryThumb(entry)!"
                   alt=""
                   loading="lazy"
-                  class="entry-thumb"
+                  class="mt-0.5 size-16 shrink-0 rounded-md border border-border/60 bg-muted object-cover"
                 />
               </button>
             </div>
           </div>
 
-          <div v-if="client.entries.length < client.totalEntries" class="load-more-wrap">
-            <m3e-button
-              variant="tonal"
+          <div v-if="client.entries.length < client.totalEntries" class="flex justify-center py-3">
+            <Button
+              variant="secondary"
+              size="sm"
               :disabled="client.loadingEntries"
               @click="client.loadEntries(client.entries.length, true)"
             >
               {{ client.loadingEntries ? '加载中...' : '加载更多' }}
-            </m3e-button>
+            </Button>
           </div>
         </template>
       </div>
     </div>
 
     <ReadYouFilterBar
-      class="compact-filter-bar"
+      class="md:hidden"
       :model-value="client.filter"
       @update:model-value="(f) => emit('setFilter', f)"
     />
   </section>
 </template>
-
-<style scoped>
-.flow-pane {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  flex-shrink: 0;
-  background: var(--md-sys-color-surface);
-  border-right: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent);
-  overflow: hidden;
-}
-
-@media (min-width: 840px) {
-  .flow-pane {
-    flex: none;
-    width: 100%;
-    height: 100%;
-    border-right: none;
-  }
-}
-
-.flow-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 3.5rem;
-  padding: calc(0.5rem + var(--safe-area-top)) 0.75rem 0.5rem;
-  background: var(--md-sys-color-surface);
-  flex-shrink: 0;
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-}
-
-.header-titles {
-  min-width: 0;
-  padding-left: 0.25rem;
-}
-
-.scope-title {
-  color: var(--md-sys-color-on-surface);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scope-count {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.125rem;
-  flex-shrink: 0;
-}
-
-.search-wrap {
-  padding: 0 1rem 0.75rem;
-  flex-shrink: 0;
-}
-
-.flow-search-bar {
-  width: 100%;
-  --m3e-search-bar-container-height: 2.75rem;
-}
-
-.search-icon {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.scroll-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.scroll-body {
-  height: 100%;
-  overflow-y: auto;
-  padding-bottom: 1rem;
-  overscroll-behavior-y: contain;
-}
-
-.skeleton-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-}
-
-.skeleton-card {
-  padding: 0.875rem 1rem;
-  border-radius: var(--md-sys-shape-corner-large-increased);
-  background: var(--md-sys-color-surface-container-low);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 15%, transparent);
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  animation: xrss-pulse 1.5s ease-in-out infinite;
-}
-
-.skel-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.skel-bar {
-  height: 0.75rem;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container-high);
-}
-
-.skel-feed { width: 6rem; border-radius: 9999px; }
-.skel-time { width: 2.5rem; border-radius: 9999px; }
-.skel-title { width: 84%; height: 1rem; }
-.skel-excerpt { width: 66%; opacity: 0.7; }
-
-@keyframes xrss-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-.date-section {
-  padding-bottom: 0.75rem;
-}
-
-.date-section:last-of-type {
-  padding-bottom: 0;
-}
-
-.sticky-date {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding: 0.5rem 1.375rem;
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-primary);
-  font-weight: 500;
-}
-
-.entry-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding-inline: 0.75rem;
-}
-
-.entry-card {
-  width: 100%;
-  text-align: left;
-  padding: 0.875rem 1rem;
-  border-radius: var(--md-sys-shape-corner-large-increased);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 18%, transparent);
-  background: var(--md-sys-color-surface-container-low);
-  color: var(--md-sys-color-on-surface);
-  display: flex;
-  align-items: flex-start;
-  gap: 0.875rem;
-  cursor: pointer;
-  transition: background-color 150ms ease, transform 150ms ease, opacity 150ms ease;
-}
-
-.entry-card:hover {
-  background: var(--md-sys-color-surface-container);
-}
-
-.entry-card:active {
-  transform: scale(0.99);
-}
-
-.entry-card.is-selected {
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 82%, transparent);
-  border-color: color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent);
-  color: var(--md-sys-color-on-secondary-container);
-}
-
-.entry-card.is-read {
-  opacity: 0.65;
-}
-
-.entry-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.entry-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  color: var(--md-sys-color-on-surface-variant);
-  margin-bottom: 0.375rem;
-}
-
-.meta-feed {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-  font-weight: 500;
-}
-
-.unread-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 9999px;
-  background: var(--md-sys-color-primary);
-  flex-shrink: 0;
-}
-
-.feed-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.meta-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex-shrink: 0;
-  opacity: 0.82;
-}
-
-.star-icon {
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--md-sys-color-primary);
-  fill: var(--md-sys-color-primary);
-}
-
-.entry-title {
-  color: var(--md-sys-color-on-surface);
-  font-weight: 400;
-  line-height: 1.38;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.entry-title.is-unread {
-  font-weight: 600;
-}
-
-.entry-excerpt {
-  color: var(--md-sys-color-on-surface-variant);
-  margin-top: 0.375rem;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.entry-thumb {
-  width: 4.75rem;
-  height: 4.75rem;
-  border-radius: var(--md-sys-shape-corner-medium);
-  object-fit: cover;
-  flex-shrink: 0;
-  background: var(--md-sys-color-surface-container-high);
-  margin-top: 0.125rem;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 20%, transparent);
-}
-
-.load-more-wrap {
-  padding-block: 0.75rem;
-  display: flex;
-  justify-content: center;
-}
-
-.compact-filter-bar {
-  display: block;
-}
-
-@media (min-width: 840px) {
-  .compact-filter-bar {
-    display: none;
-  }
-}
-
-.icon-sm { width: 1.125rem; height: 1.125rem; }
-.icon-md { width: 1.25rem; height: 1.25rem; }
-.icon-lg { width: 1.5rem; height: 1.5rem; }
-</style>

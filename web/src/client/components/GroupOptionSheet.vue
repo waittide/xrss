@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { LuCheckCheck, LuFileText, LuFolder, LuPencil, LuTrash2 } from 'vue-icons-plus/lu'
-import { MdTextField } from '@/components/ui'
+import { Button, Dialog, Field, Separator, Sheet } from '@/components/ui'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type ClientCategoryDto } from '../api'
@@ -181,245 +181,105 @@ async function handleDelete(): Promise<void> {
 </script>
 
 <template>
-  <m3e-bottom-sheet
-    class="option-sheet"
-    modal
-    handle
-    hideable
-    :open="Boolean(liveCategory)"
-    @closed="handleSheetClosed"
-  >
-    <div v-if="liveCategory" class="sheet-content">
-      <div class="identity-header">
-        <span class="group-avatar">
-          <LuFolder class="folder-icon" />
+  <Sheet :open="Boolean(liveCategory)" @close="handleSheetClosed">
+    <div v-if="liveCategory" class="flex flex-col gap-5">
+      <div class="flex items-center gap-3">
+        <span
+          class="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/60 text-foreground"
+        >
+          <LuFolder class="size-5" />
         </span>
 
-        <button
-          type="button"
-          class="title-btn"
-          :class="{ 'is-editable': isEditable }"
-          :title="isEditable ? '点击重命名' : undefined"
-          @click="openRenameDialog"
+        <div class="min-w-0 flex-1">
+          <button
+            type="button"
+            class="inline-flex max-w-full items-center gap-1.5 text-left"
+            :class="isEditable ? 'cursor-pointer hover:text-primary' : ''"
+            :title="isEditable ? '点击重命名' : undefined"
+            @click="openRenameDialog"
+          >
+            <h2 class="text-base font-semibold text-foreground truncate">
+              {{ liveCategory.title }}
+            </h2>
+            <LuPencil v-if="isEditable" class="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+          <p class="text-xs text-muted-foreground mt-0.5">
+            {{ feedCount }} 个订阅源 · {{ liveCategory.unread_count }} 篇未读
+          </p>
+        </div>
+      </div>
+
+      <div v-if="isEditable && otherCategories.length && feedsInGroup.length" class="flex flex-col gap-2">
+        <span class="text-xs font-medium text-muted-foreground">将组内订阅源全部移至</span>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="dest in otherCategories"
+            :key="dest.id"
+            type="button"
+            class="inline-flex h-8 items-center rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent cursor-pointer"
+            :disabled="busyAction !== null"
+            @click="handleMoveAllToGroup(dest)"
+          >
+            {{ dest.title }}
+          </button>
+        </div>
+      </div>
+
+      <Separator />
+
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="busyAction !== null"
+          @click="handleMarkRead"
         >
-          <h2 class="md-headline-small title-text">{{ liveCategory.title }}</h2>
-          <LuPencil v-if="isEditable" class="edit-icon" />
-        </button>
+          <LuCheckCheck class="size-3.5" />
+          全部标为已读
+        </Button>
 
-        <p class="group-meta md-body-medium">
-          {{ feedsInGroup.length || feedCount }} 个订阅源 · {{ liveCategory.unread_count }} 篇未读
-        </p>
+        <Button
+          v-if="canEditCrawler && feedsInGroup.length"
+          variant="outline"
+          size="sm"
+          :disabled="busyAction !== null"
+          @click="handleAllParseFullContent"
+        >
+          <LuFileText class="size-3.5" />
+          {{ feedsInGroup.every((f) => f.crawler) ? '全部关闭解析全文' : '全部开启解析全文' }}
+        </Button>
+
+        <Button
+          v-if="canDelete"
+          variant="destructive"
+          size="sm"
+          class="ml-auto"
+          :disabled="busyAction !== null"
+          @click="handleDelete"
+        >
+          <LuTrash2 class="size-3.5" />
+          删除分组
+        </Button>
       </div>
-
-      <div class="sheet-section">
-        <div class="md-label-large section-title">预设</div>
-        <div class="action-chips">
-          <m3e-button
-            variant="tonal"
-            size="small"
-            :disabled="busyAction !== null"
-            @click="handleMarkRead"
-          >
-            <LuCheckCheck slot="icon" class="chip-icon" />
-            全部标为已读
-          </m3e-button>
-
-          <m3e-filter-chip
-            v-if="canEditCrawler && feedsInGroup.length > 0"
-            :selected="feedsInGroup.every((f) => f.crawler)"
-            :disabled="busyAction !== null"
-            @click="handleAllParseFullContent"
-          >
-            <LuFileText slot="icon" class="chip-icon" />
-            解析全文
-          </m3e-filter-chip>
-
-          <m3e-button
-            v-if="canDelete"
-            variant="tonal"
-            size="small"
-            class="danger-btn"
-            :disabled="busyAction !== null"
-            @click="handleDelete"
-          >
-            <LuTrash2 slot="icon" class="chip-icon" />
-            删除分组
-          </m3e-button>
-        </div>
-      </div>
-
-      <div
-        v-if="isEditable && otherCategories.length > 0 && feedsInGroup.length > 0"
-        class="sheet-section"
-      >
-        <div class="md-label-large section-title">移动到分组</div>
-        <div class="action-chips">
-          <m3e-assist-chip
-            v-for="cat in otherCategories"
-            :key="cat.id"
-            :disabled="busyAction !== null"
-            @click="handleMoveAllToGroup(cat)"
-          >
-            {{ cat.title }}
-          </m3e-assist-chip>
-        </div>
-      </div>
-
-      <p v-if="!isEditable" class="readonly-hint md-body-small">
-        当前 Fever 协议账户仅支持阅读与同步，不支持编辑分组。
-      </p>
     </div>
-  </m3e-bottom-sheet>
+  </Sheet>
 
-  <m3e-dialog
-    class="sub-dialog"
-    dismissible
+  <Dialog
     :open="renameDialogOpen"
-    @closed="renameDialogOpen = false"
+    title="重命名分组"
+    content-class="max-w-sm"
+    @close="renameDialogOpen = false"
   >
-    <span slot="header">重命名分组</span>
-    <MdTextField
-      v-model="renameValue"
-      label="分组名称"
-      @keydown.enter.prevent="handleConfirmRename"
-    />
-    <div slot="actions" class="dialog-actions">
-      <m3e-button variant="text" @click="renameDialogOpen = false">取消</m3e-button>
-      <m3e-button
-        variant="filled"
-        :disabled="!renameValue.trim() || busyAction === 'rename'"
+    <Field v-model="renameValue" label="分组名称" @keydown.enter.prevent="handleConfirmRename" />
+    <template #footer>
+      <Button variant="ghost" size="sm" @click="renameDialogOpen = false">取消</Button>
+      <Button
+        size="sm"
+        :disabled="busyAction !== null || !renameValue.trim()"
         @click="handleConfirmRename"
       >
         保存
-      </m3e-button>
-    </div>
-  </m3e-dialog>
+      </Button>
+    </template>
+  </Dialog>
 </template>
-
-<style scoped>
-.option-sheet {
-  --m3e-bottom-sheet-padding-inline: 1.5rem;
-  --m3e-bottom-sheet-padding-block: 0.75rem;
-}
-
-.sheet-content {
-  display: flex;
-  flex-direction: column;
-  padding-top: 0.5rem;
-  padding-bottom: max(1.25rem, var(--safe-area-bottom));
-}
-
-.identity-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.group-avatar {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.folder-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.title-btn {
-  margin-top: 0.75rem;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  padding: 0.125rem 0.5rem;
-  border: none;
-  background: transparent;
-  border-radius: var(--md-sys-shape-corner-small);
-  cursor: default;
-}
-
-.title-btn.is-editable {
-  cursor: pointer;
-}
-
-.title-btn.is-editable:hover {
-  opacity: 0.78;
-}
-
-.title-text {
-  color: var(--md-sys-color-on-surface);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.edit-icon {
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--md-sys-color-on-surface-variant);
-  flex-shrink: 0;
-}
-
-.group-meta {
-  margin-top: 0.375rem;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.sheet-section {
-  margin-top: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-}
-
-.section-title {
-  color: var(--md-sys-color-primary);
-}
-
-.action-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.chip-icon {
-  width: 1rem;
-  height: 1rem;
-}
-
-.danger-btn {
-  --m3e-tonal-button-container-color: var(--md-sys-color-error-container);
-  --m3e-tonal-button-label-text-color: var(--md-sys-color-on-error-container);
-}
-
-.readonly-hint {
-  margin-top: 1.25rem;
-  padding: 0.75rem 1rem;
-  border-radius: var(--md-sys-shape-corner-large);
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface-variant);
-  text-align: center;
-}
-
-.sub-dialog {
-  --m3e-dialog-max-width: min(24rem, calc(100vw - 2rem));
-  --m3e-dialog-min-width: min(20rem, calc(100vw - 2rem));
-}
-
-.dialog-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-</style>

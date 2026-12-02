@@ -9,7 +9,7 @@ import {
   LuRefreshCw,
   LuTrash2,
 } from 'vue-icons-plus/lu'
-import { MdTextField } from '@/components/ui'
+import { Button, Dialog, Field, Separator, Sheet, Switch } from '@/components/ui'
 import { useConfirmStore } from '@/stores/confirm'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type ClientFeedDto } from '../api'
@@ -267,20 +267,14 @@ async function handleUnsubscribe(): Promise<void> {
 </script>
 
 <template>
-  <m3e-bottom-sheet
-    class="option-sheet"
-    modal
-    handle
-    hideable
-    :open="Boolean(liveFeed)"
-    @closed="handleSheetClosed"
-  >
-    <div v-if="liveFeed" class="sheet-content">
-      <div class="identity-header">
+  <Sheet :open="Boolean(liveFeed)" @close="handleSheetClosed">
+    <div v-if="liveFeed" class="flex flex-col gap-5">
+      <!-- Identity -->
+      <div class="flex items-start gap-3">
         <button
           type="button"
           title="点击刷新此订阅源"
-          class="avatar-btn"
+          class="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/60 overflow-hidden transition-colors hover:bg-accent cursor-pointer"
           :disabled="busyAction !== null"
           @click="handleRefreshFeed"
         >
@@ -288,375 +282,202 @@ async function handleUnsubscribe(): Promise<void> {
             v-if="liveFeed.icon_url"
             :src="liveFeed.icon_url"
             alt=""
-            class="avatar-img"
+            class="size-full object-cover"
           />
-          <span v-else class="avatar-fallback md-title-medium">
+          <span v-else class="text-sm font-semibold text-foreground">
             {{ feedInitial(liveFeed.title) }}
           </span>
         </button>
 
-        <button
-          type="button"
-          class="title-btn"
-          :class="{ 'is-editable': isEditable }"
-          :title="isEditable ? '点击重命名' : undefined"
-          @click="openRenameDialog"
-        >
-          <h2 class="md-headline-small title-text">{{ liveFeed.title }}</h2>
-          <LuPencil v-if="isEditable" class="edit-icon" />
-        </button>
-
-        <div class="url-row">
+        <div class="min-w-0 flex-1">
           <button
             type="button"
-            class="url-btn md-body-medium"
-            title="点击复制订阅地址"
-            @click="copyFeedUrl"
+            class="inline-flex max-w-full items-center gap-1.5 text-left"
+            :class="isEditable ? 'cursor-pointer hover:text-primary' : ''"
+            :title="isEditable ? '点击重命名' : undefined"
+            @click="openRenameDialog"
           >
-            {{ liveFeed.feed_url }}
+            <h2 class="text-base font-semibold text-foreground truncate">{{ liveFeed.title }}</h2>
+            <LuPencil v-if="isEditable" class="size-3.5 shrink-0 text-muted-foreground" />
           </button>
-          <m3e-icon-button
-            v-if="canEditFeedUrl"
-            size="extra-small"
-            title="修改订阅地址"
-            aria-label="修改订阅地址"
-            @click="openUrlDialog"
-          >
-            <LuPencil class="edit-icon" />
-          </m3e-icon-button>
+
+          <div class="mt-0.5 flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              class="truncate text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+              title="点击复制订阅地址"
+              @click="copyFeedUrl"
+            >
+              {{ liveFeed.feed_url }}
+            </button>
+            <Button
+              v-if="canEditFeedUrl"
+              variant="ghost"
+              size="icon-xs"
+              title="修改订阅地址"
+              aria-label="修改订阅地址"
+              @click="openUrlDialog"
+            >
+              <LuPencil class="size-3" />
+            </Button>
+          </div>
         </div>
       </div>
 
-      <div v-if="canEditCrawler" class="sheet-section">
-        <div class="md-label-large section-title">阅读</div>
-        <m3e-chip-set>
-          <m3e-filter-chip
-            :selected="liveFeed.crawler"
-            :disabled="busyAction !== null"
-            @click="handleToggleCrawler"
-          >
-            <LuFileText slot="icon" class="chip-icon" />
-            解析全文
-          </m3e-filter-chip>
-        </m3e-chip-set>
-      </div>
-
-      <div class="sheet-section">
-        <div class="md-label-large section-title">预设</div>
-        <div class="action-chips">
-          <m3e-button
-            variant="tonal"
-            size="small"
-            :disabled="busyAction !== null"
-            @click="handleRefreshFeed"
-          >
-            <LuRefreshCw
-              slot="icon"
-              class="chip-icon"
-              :class="{ 'is-spinning': busyAction === 'refresh' }"
-            />
-            刷新订阅
-          </m3e-button>
-
-          <m3e-button
-            variant="tonal"
-            size="small"
-            :disabled="busyAction !== null"
-            @click="handleMarkFeedRead"
-          >
-            <LuCheckCheck slot="icon" class="chip-icon" />
-            标为已读
-          </m3e-button>
-
-          <m3e-button
-            v-if="isEditable"
-            variant="tonal"
-            size="small"
-            class="danger-btn"
-            :disabled="busyAction !== null"
-            @click="handleUnsubscribe"
-          >
-            <LuTrash2 slot="icon" class="chip-icon" />
-            取消订阅
-          </m3e-button>
+      <!-- Crawler Toggle -->
+      <div
+        v-if="canEditCrawler"
+        class="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5"
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          <LuFileText class="size-4 shrink-0 text-muted-foreground" />
+          <div class="min-w-0">
+            <div class="text-sm font-medium text-foreground">自动解析全文</div>
+            <div class="text-xs text-muted-foreground">刷新时自动抓取原网页正文</div>
+          </div>
         </div>
+        <Switch
+          :model-value="Boolean(liveFeed.crawler)"
+          :disabled="busyAction !== null"
+          @update:model-value="handleToggleCrawler"
+        />
       </div>
 
-      <div v-if="isEditable" class="sheet-section">
-        <div class="md-label-large section-title">移动到分组</div>
-        <div class="action-chips">
-          <m3e-filter-chip
+      <!-- Group Assignment -->
+      <div v-if="isEditable && sortedCategories.length" class="flex flex-col gap-2">
+        <span class="text-xs font-medium text-muted-foreground">所属分组</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
             v-for="cat in sortedCategories"
             :key="cat.id"
-            :selected="liveFeed.category_id === cat.id"
+            type="button"
+            class="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
+            :class="
+              liveFeed.category_id === cat.id
+                ? 'border-primary/40 bg-primary text-primary-foreground'
+                : 'border-border bg-background text-foreground hover:bg-accent'
+            "
             :disabled="busyAction !== null"
             @click="handleMoveToGroup(cat.id)"
           >
-            <LuCheck v-if="liveFeed.category_id === cat.id" slot="icon" class="chip-icon" />
+            <LuCheck v-if="liveFeed.category_id === cat.id" class="size-3.5" />
             {{ cat.title }}
-          </m3e-filter-chip>
+          </button>
 
-          <m3e-icon-button
-            variant="tonal"
-            size="small"
+          <Button
+            variant="outline"
+            size="icon-sm"
             title="新建分组"
             aria-label="新建分组"
             :disabled="busyAction !== null"
             @click="openNewGroupDialog"
           >
-            <LuPlus class="chip-icon" />
-          </m3e-icon-button>
+            <LuPlus class="size-3.5" />
+          </Button>
         </div>
       </div>
 
-      <p v-else class="readonly-hint md-body-small">
-        当前 Fever 协议账户仅支持阅读与同步，不支持编辑订阅源。
-      </p>
-    </div>
-  </m3e-bottom-sheet>
+      <Separator />
 
-  <m3e-dialog
-    class="sub-dialog"
-    dismissible
+      <!-- Actions -->
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="busyAction !== null"
+          @click="handleRefreshFeed"
+        >
+          <LuRefreshCw class="size-3.5" :class="busyAction === 'refresh' ? 'animate-spin' : ''" />
+          刷新订阅源
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="busyAction !== null"
+          @click="handleMarkFeedRead"
+        >
+          <LuCheckCheck class="size-3.5" />
+          全部标为已读
+        </Button>
+
+        <Button
+          v-if="isEditable"
+          variant="destructive"
+          size="sm"
+          class="ml-auto"
+          :disabled="busyAction !== null"
+          @click="handleUnsubscribe"
+        >
+          <LuTrash2 class="size-3.5" />
+          取消订阅
+        </Button>
+      </div>
+    </div>
+  </Sheet>
+
+  <Dialog
     :open="renameDialogOpen"
-    @closed="renameDialogOpen = false"
+    title="重命名订阅源"
+    content-class="max-w-sm"
+    @close="renameDialogOpen = false"
   >
-    <span slot="header">重命名订阅源</span>
-    <MdTextField
-      v-model="renameValue"
-      label="订阅源名称"
-      @keydown.enter.prevent="handleConfirmRename"
-    />
-    <div slot="actions" class="dialog-actions">
-      <m3e-button variant="text" @click="renameDialogOpen = false">取消</m3e-button>
-      <m3e-button
-        variant="filled"
-        :disabled="!renameValue.trim() || busyAction === 'rename'"
+    <Field v-model="renameValue" label="订阅源名称" @keydown.enter.prevent="handleConfirmRename" />
+    <template #footer>
+      <Button variant="ghost" size="sm" @click="renameDialogOpen = false">取消</Button>
+      <Button
+        size="sm"
+        :disabled="busyAction !== null || !renameValue.trim()"
         @click="handleConfirmRename"
       >
         保存
-      </m3e-button>
-    </div>
-  </m3e-dialog>
+      </Button>
+    </template>
+  </Dialog>
 
-  <m3e-dialog
-    class="sub-dialog"
-    dismissible
+  <Dialog
     :open="urlDialogOpen"
-    @closed="urlDialogOpen = false"
+    title="修改订阅地址"
+    content-class="max-w-sm"
+    @close="urlDialogOpen = false"
   >
-    <span slot="header">修改订阅地址</span>
-    <MdTextField
+    <Field
       v-model="urlValue"
-      label="订阅地址"
+      label="Feed URL"
       @keydown.enter.prevent="handleConfirmChangeUrl"
     />
-    <div slot="actions" class="dialog-actions">
-      <m3e-button variant="text" @click="urlDialogOpen = false">取消</m3e-button>
-      <m3e-button
-        variant="filled"
-        :disabled="!urlValue.trim() || busyAction === 'url'"
+    <template #footer>
+      <Button variant="ghost" size="sm" @click="urlDialogOpen = false">取消</Button>
+      <Button
+        size="sm"
+        :disabled="busyAction !== null || !urlValue.trim()"
         @click="handleConfirmChangeUrl"
       >
         保存
-      </m3e-button>
-    </div>
-  </m3e-dialog>
+      </Button>
+    </template>
+  </Dialog>
 
-  <m3e-dialog
-    class="sub-dialog"
-    dismissible
+  <Dialog
     :open="newGroupDialogOpen"
-    @closed="newGroupDialogOpen = false"
+    title="新建分组并移入"
+    content-class="max-w-sm"
+    @close="newGroupDialogOpen = false"
   >
-    <span slot="header">新建分组</span>
-    <MdTextField
+    <Field
       v-model="newGroupName"
       label="分组名称"
-      placeholder="输入新分组名称"
       @keydown.enter.prevent="handleConfirmNewGroup"
     />
-    <div slot="actions" class="dialog-actions">
-      <m3e-button variant="text" @click="newGroupDialogOpen = false">取消</m3e-button>
-      <m3e-button
-        variant="filled"
-        :disabled="!newGroupName.trim() || busyAction === 'newGroup'"
+    <template #footer>
+      <Button variant="ghost" size="sm" @click="newGroupDialogOpen = false">取消</Button>
+      <Button
+        size="sm"
+        :disabled="busyAction !== null || !newGroupName.trim()"
         @click="handleConfirmNewGroup"
       >
         创建
-      </m3e-button>
-    </div>
-  </m3e-dialog>
+      </Button>
+    </template>
+  </Dialog>
 </template>
-
-<style scoped>
-.option-sheet {
-  --m3e-bottom-sheet-padding-inline: 1.5rem;
-  --m3e-bottom-sheet-padding-block: 0.75rem;
-}
-
-.sheet-content {
-  display: flex;
-  flex-direction: column;
-  padding-top: 0.5rem;
-  padding-bottom: max(1.25rem, var(--safe-area-bottom));
-}
-
-.identity-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.avatar-btn {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: var(--md-sys-shape-corner-medium);
-  overflow: hidden;
-  border: none;
-  padding: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: var(--md-sys-color-surface-container-high);
-}
-
-.avatar-fallback {
-  width: 100%;
-  height: 100%;
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.title-btn {
-  margin-top: 0.75rem;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  padding: 0.125rem 0.5rem;
-  border: none;
-  background: transparent;
-  border-radius: var(--md-sys-shape-corner-small);
-  cursor: default;
-}
-
-.title-btn.is-editable {
-  cursor: pointer;
-}
-
-.title-btn.is-editable:hover {
-  opacity: 0.78;
-}
-
-.title-text {
-  color: var(--md-sys-color-on-surface);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.edit-icon {
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--md-sys-color-on-surface-variant);
-  flex-shrink: 0;
-}
-
-.url-row {
-  margin-top: 0.25rem;
-  max-width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.25rem;
-}
-
-.url-btn {
-  max-width: min(320px, 75vw);
-  padding: 0.125rem 0.375rem;
-  border: none;
-  background: transparent;
-  border-radius: var(--md-sys-shape-corner-small);
-  color: var(--md-sys-color-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.url-btn:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
-}
-
-.sheet-section {
-  margin-top: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-}
-
-.section-title {
-  color: var(--md-sys-color-primary);
-}
-
-.action-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.chip-icon {
-  width: 1rem;
-  height: 1rem;
-}
-
-.is-spinning {
-  animation: xrss-spin 0.8s linear infinite;
-}
-
-@keyframes xrss-spin {
-  to { transform: rotate(360deg); }
-}
-
-.danger-btn {
-  --m3e-tonal-button-container-color: var(--md-sys-color-error-container);
-  --m3e-tonal-button-label-text-color: var(--md-sys-color-on-error-container);
-}
-
-.readonly-hint {
-  margin-top: 1.25rem;
-  padding: 0.75rem 1rem;
-  border-radius: var(--md-sys-shape-corner-large);
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface-variant);
-  text-align: center;
-}
-
-.sub-dialog {
-  --m3e-dialog-max-width: min(24rem, calc(100vw - 2rem));
-  --m3e-dialog-min-width: min(20rem, calc(100vw - 2rem));
-}
-
-.dialog-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-</style>

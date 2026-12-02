@@ -21,48 +21,40 @@ const items: { id: FlowFilter; label: string; icon: typeof LuStar }[] = [
 </script>
 
 <template>
-  <footer class="filter-bar-wrap" aria-label="Article filter">
-    <m3e-nav-bar mode="compact" class="filter-nav-bar">
-      <m3e-nav-item
+  <footer
+    class="shrink-0 border-t border-border bg-background/95 backdrop-blur-sm pb-[var(--safe-area-bottom)] select-none"
+    aria-label="Article filter"
+  >
+    <nav class="grid grid-cols-3 h-14 px-2">
+      <button
         v-for="item in items"
         :key="item.id"
+        type="button"
         :title="item.label"
         :aria-label="item.label"
-        :selected="modelValue === item.id"
+        :aria-current="modelValue === item.id ? 'page' : undefined"
+        class="flex flex-col items-center justify-center gap-0.5 rounded-md transition-colors cursor-pointer"
+        :class="
+          modelValue === item.id
+            ? 'text-primary'
+            : 'text-muted-foreground hover:text-foreground'
+        "
         @click="emit('update:modelValue', item.id)"
       >
-        <component
-          :is="item.icon"
-          slot="icon"
-          class="bar-icon"
-          :class="{ 'is-filled': item.id === 'starred' && modelValue === 'starred' }"
-        />
-        <template v-if="theme.showNavLabels">{{ item.label }}</template>
-      </m3e-nav-item>
-    </m3e-nav-bar>
+        <span
+          class="flex h-7 w-12 items-center justify-center rounded-full transition-colors"
+          :class="modelValue === item.id ? 'bg-primary/12' : ''"
+        >
+          <component
+            :is="item.icon"
+            class="size-[1.15rem]"
+            :class="item.id === 'starred' && modelValue === 'starred' ? 'fill-current' : ''"
+          />
+        </span>
+        <span v-if="theme.showNavLabels" class="text-[11px] font-medium leading-none">
+          {{ item.label }}
+        </span>
+      </button>
+    </nav>
   </footer>
 </template>
-
-<style scoped>
-.filter-bar-wrap {
-  flex-shrink: 0;
-  background: var(--md-sys-color-surface-container);
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent);
-  padding-bottom: var(--safe-area-bottom);
-  user-select: none;
-}
-
-.filter-nav-bar {
-  width: 100%;
-  --m3e-nav-bar-container-color: transparent;
-}
-
-.bar-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.bar-icon.is-filled {
-  fill: currentColor;
-}
-</style>

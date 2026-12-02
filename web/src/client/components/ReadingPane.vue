@@ -6,7 +6,7 @@ import {
   LuExternalLink,
   LuType,
 } from 'vue-icons-plus/lu'
-import { MdEmptyState } from '@/components/ui'
+import { Badge, Button, EmptyState, Separator } from '@/components/ui'
 import type { ClientEntryDto } from '../api'
 import { resolveReaderFontFamily, useClientStore } from '../stores/client'
 import { enhanceArticleHtml } from '../utils/reading'
@@ -90,63 +90,73 @@ function onArticleBodyClick(e: MouseEvent): void {
 </script>
 
 <template>
-  <main class="reading-pane">
+  <main class="reading-pane flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
     <template v-if="entry">
-      <header class="reading-header" :class="{ 'is-scrolled': isScrolled }">
-        <div class="header-inner">
-          <div class="header-left">
-            <m3e-icon-button
-              class="compact-back-btn"
+      <header
+        class="shrink-0 border-b transition-colors pt-[var(--safe-area-top)] select-none"
+        :class="isScrolled ? 'border-border bg-background/95 backdrop-blur-sm' : 'border-transparent bg-background'"
+      >
+        <div class="flex h-13 items-center justify-between gap-2 px-3 md:px-5">
+          <div class="flex items-center gap-2 min-w-0">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="md:hidden shrink-0"
               title="返回文章流"
               aria-label="返回文章流"
               @click="emit('back')"
             >
-              <LuArrowLeft class="icon-md" />
-            </m3e-icon-button>
-            <span class="md-label-large feed-label">
+              <LuArrowLeft class="size-4.5" />
+            </Button>
+            <span class="truncate text-xs font-medium text-muted-foreground">
               {{ entry.feed_title }}
             </span>
           </div>
 
-          <div class="header-actions">
-            <m3e-icon-button
+          <div class="flex items-center gap-1 shrink-0">
+            <Button
+              variant="ghost"
+              size="icon-sm"
               title="排版设置"
               aria-label="排版设置"
               @click="emit('openTypography')"
             >
-              <LuType class="icon-sm" />
-            </m3e-icon-button>
-            <m3e-icon-button
+              <LuType class="size-4" />
+            </Button>
+            <a
               v-if="entry.url"
               :href="entry.url"
               target="_blank"
               rel="noopener noreferrer"
               title="查看原文"
               aria-label="查看原文"
+              class="inline-flex size-8 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
             >
-              <LuExternalLink class="icon-sm" />
-            </m3e-icon-button>
+              <LuExternalLink class="size-4" />
+            </a>
           </div>
         </div>
       </header>
 
-      <div ref="scrollRef" class="reading-scroll" @scroll.passive="onScroll">
-        <div class="article-container" :style="{ maxWidth: articleStyle.maxWidth }">
-          <div class="article-meta md-label-medium">
-            <span class="feed-pill">{{ entry.feed_title }}</span>
+      <div ref="scrollRef" class="flex-1 min-h-0 overflow-y-auto px-5 py-6 sm:px-8 md:px-10" @scroll.passive="onScroll">
+        <div class="mx-auto w-full select-text" :style="{ maxWidth: articleStyle.maxWidth }">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <Badge variant="secondary">{{ entry.feed_title }}</Badge>
             <span v-if="entry.author">{{ entry.author }}</span>
             <span>·</span>
             <span>{{ formatFullDate(entry.published_at) }}</span>
             <span v-if="entry.reading_time > 0">· 约 {{ entry.reading_time }} 分钟</span>
           </div>
 
-          <h1 class="article-title">{{ entry.title }}</h1>
+          <h1 class="mt-3 text-2xl sm:text-[1.75rem] font-bold leading-snug tracking-tight text-foreground">
+            {{ entry.title }}
+          </h1>
 
-          <m3e-divider class="title-divider" />
+          <Separator class="my-5" />
 
           <!-- eslint-disable-next-line vue/no-v-html -->
           <article
-            class="xrss-prose article-body"
+            class="xrss-prose"
             :style="{
               fontFamily: articleStyle.fontFamily,
               fontSize: articleStyle.fontSize,
@@ -157,26 +167,26 @@ function onArticleBodyClick(e: MouseEvent): void {
             v-html="renderedContent"
           />
 
-          <div v-if="prevEntry || nextEntry" class="article-nav">
+          <div v-if="prevEntry || nextEntry" class="mt-10 grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-6">
             <button
               v-if="prevEntry"
               type="button"
-              class="nav-card"
+              class="flex flex-col gap-1 rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:bg-accent cursor-pointer"
               @click="emit('openEntry', prevEntry)"
             >
-              <span class="md-label-small nav-label">上一篇</span>
-              <span class="md-title-small nav-title">{{ prevEntry.title }}</span>
+              <span class="text-xs text-muted-foreground">上一篇</span>
+              <span class="line-clamp-2 text-sm font-medium text-foreground">{{ prevEntry.title }}</span>
             </button>
-            <div v-else class="nav-spacer" />
+            <div v-else class="hidden sm:block" />
 
             <button
               v-if="nextEntry"
               type="button"
-              class="nav-card nav-card-next"
+              class="flex flex-col gap-1 rounded-lg border border-border bg-card p-3.5 text-left sm:text-right transition-colors hover:bg-accent cursor-pointer"
               @click="emit('openEntry', nextEntry)"
             >
-              <span class="md-label-small nav-label">下一篇</span>
-              <span class="md-title-small nav-title">{{ nextEntry.title }}</span>
+              <span class="text-xs text-muted-foreground">下一篇</span>
+              <span class="line-clamp-2 text-sm font-medium text-foreground">{{ nextEntry.title }}</span>
             </button>
           </div>
         </div>
@@ -198,227 +208,10 @@ function onArticleBodyClick(e: MouseEvent): void {
       />
     </template>
 
-    <div v-else class="empty-stage">
-      <MdEmptyState
-        title="XRSS"
-        description="从左侧选择一篇文章开始阅读。"
-      >
-        <template #icon><LuBookOpen class="icon-xl" /></template>
-      </MdEmptyState>
+    <div v-else class="flex flex-1 items-center justify-center">
+      <EmptyState title="XRSS" description="从左侧选择一篇文章开始阅读。">
+        <template #icon><LuBookOpen class="size-6" /></template>
+      </EmptyState>
     </div>
   </main>
 </template>
-
-<style scoped>
-.reading-pane {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  background: var(--md-sys-color-surface);
-  overflow: hidden;
-  user-select: text;
-}
-
-.reading-header {
-  position: relative;
-  flex-shrink: 0;
-  user-select: none;
-  background: var(--md-sys-color-surface);
-  transition: background-color 150ms var(--md-sys-motion-easing-standard);
-}
-
-.reading-header.is-scrolled {
-  background: var(--md-sys-color-surface-container);
-}
-
-.header-inner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 3.5rem;
-  padding: calc(0.5rem + var(--safe-area-top)) calc(0.75rem + var(--safe-area-right)) 0.375rem 0.75rem;
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-}
-
-.compact-back-btn {
-  flex-shrink: 0;
-}
-
-@media (min-width: 840px) {
-  .compact-back-btn {
-    display: none;
-  }
-}
-
-.feed-label {
-  color: var(--md-sys-color-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-left: 0.25rem;
-}
-
-@media (min-width: 840px) {
-  .feed-label {
-    padding-left: 0.75rem;
-  }
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.125rem;
-  flex-shrink: 0;
-}
-
-.reading-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 1.75rem 1.25rem;
-}
-
-@media (min-width: 600px) {
-  .reading-scroll {
-    padding-inline: 2.5rem;
-  }
-}
-
-@media (min-width: 1200px) {
-  .reading-scroll {
-    padding-inline: 3.5rem;
-  }
-}
-
-.article-container {
-  margin-inline: auto;
-  width: 100%;
-  min-width: 0;
-}
-
-.article-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--md-sys-color-on-surface-variant);
-  margin-bottom: 0.75rem;
-}
-
-.feed-pill {
-  padding: 0.125rem 0.625rem;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 75%, transparent);
-  color: var(--md-sys-color-on-secondary-container);
-  font-weight: 500;
-}
-
-.article-title {
-  font-size: 1.5rem;
-  line-height: 1.32;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--md-sys-color-on-surface);
-  overflow-wrap: break-word;
-}
-
-@media (min-width: 600px) {
-  .article-title {
-    font-size: 1.75rem;
-  }
-}
-
-.title-divider {
-  margin-block: 1.5rem;
-}
-
-.article-body {
-  color: color-mix(in srgb, var(--md-sys-color-on-surface) 92%, transparent);
-}
-
-.article-nav {
-  margin-top: 3rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
-  user-select: none;
-}
-
-@media (min-width: 600px) {
-  .article-nav {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.nav-spacer {
-  display: none;
-}
-
-@media (min-width: 600px) {
-  .nav-spacer {
-    display: block;
-  }
-}
-
-.nav-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 1rem;
-  border-radius: var(--md-sys-shape-corner-large-increased);
-  background: var(--md-sys-color-surface-container-low);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 22%, transparent);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 150ms ease;
-}
-
-.nav-card:hover {
-  background: var(--md-sys-color-surface-container-high);
-}
-
-@media (min-width: 600px) {
-  .nav-card-next {
-    text-align: right;
-  }
-}
-
-.nav-label {
-  color: var(--md-sys-color-primary);
-  font-weight: 500;
-}
-
-.nav-title {
-  color: var(--md-sys-color-on-surface);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.empty-stage {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  user-select: none;
-}
-
-.icon-sm { width: 1.125rem; height: 1.125rem; }
-.icon-md { width: 1.25rem; height: 1.25rem; }
-.icon-xl { width: 1.75rem; height: 1.75rem; }
-</style>

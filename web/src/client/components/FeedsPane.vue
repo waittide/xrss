@@ -21,7 +21,7 @@ import {
   LuSettings,
   LuStar,
 } from 'vue-icons-plus/lu'
-import { MdEmptyState } from '@/components/ui'
+import { Button, EmptyState } from '@/components/ui'
 import type { ClientCategoryDto, ClientFeedDto } from '../api'
 import { useLongPress } from '../composables/useLongPress'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
@@ -53,7 +53,7 @@ const draggingCatId = ref<string | null>(null)
 const dragFromIdx = ref(-1)
 const dragOverIdx = ref(-1)
 const dragFloatingY = ref(0)
-const dragRowHeight = ref(48)
+const dragRowHeight = ref(44)
 let dragGrabOffsetY = 0
 let activeDragPointerId = -1
 let activeDragClientY = 0
@@ -238,7 +238,13 @@ function toggleSortingGroups(): void {
 
 function moveCategory(fromIdx: number, toIdx: number, persist = true): void {
   const list = orderedCategories.value.map((c) => c.id)
-  if (fromIdx < 0 || toIdx < 0 || fromIdx >= list.length || toIdx >= list.length || fromIdx === toIdx) {
+  if (
+    fromIdx < 0 ||
+    toIdx < 0 ||
+    fromIdx >= list.length ||
+    toIdx >= list.length ||
+    fromIdx === toIdx
+  ) {
     return
   }
   const [moved] = list.splice(fromIdx, 1)
@@ -265,7 +271,7 @@ function updateDragPosition(clientY: number): void {
   const count = orderedCategories.value.length
   if (!listEl || count <= 1 || dragFromIdx.value < 0) return
   const listRect = listEl.getBoundingClientRect()
-  const rowH = dragRowHeight.value || 48
+  const rowH = dragRowHeight.value || 44
   const maxTop = Math.max(0, (count - 1) * rowH)
   const rawTop = clientY - listRect.top - dragGrabOffsetY
   const clampedTop = Math.max(0, Math.min(maxTop, rawTop))
@@ -346,7 +352,7 @@ function onSortRowPointerDown(catId: string, idx: number, e: PointerEvent): void
     : 0
   const rowRect = rowEl.getBoundingClientRect()
   const listRect = listEl.getBoundingClientRect()
-  dragRowHeight.value = rowRect.height || 48
+  dragRowHeight.value = rowRect.height || 44
   dragGrabOffsetY = e.clientY - rowRect.top
   draggingCatId.value = catId
   dragFromIdx.value = idx
@@ -423,48 +429,63 @@ function onScrollMouseUp(): void {
 </script>
 
 <template>
-  <aside class="feeds-pane">
-    <!-- Compact (< 840px) ReadYou TopAppBar -->
-    <header class="compact-header" @click="scrollToTop">
-      <m3e-icon-button
+  <aside class="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background text-foreground select-none">
+    <!-- Compact (< 840px) Top Bar -->
+    <header
+      class="flex md:hidden shrink-0 items-center justify-between px-2 pt-[calc(0.375rem+var(--safe-area-top))] pb-1"
+      @click="scrollToTop"
+    >
+      <Button
+        :variant="settingsOpen ? 'secondary' : 'ghost'"
+        size="icon-sm"
         title="设置"
         aria-label="设置"
-        :variant="settingsOpen ? 'tonal' : 'standard'"
         @click.stop="emit('toggleSettings')"
       >
-        <LuSettings class="icon-md" />
-      </m3e-icon-button>
+        <LuSettings class="size-4.5" />
+      </Button>
 
-      <m3e-icon-button
+      <Button
         v-if="client.activeAccount?.kind !== 'fever'"
+        variant="ghost"
+        size="icon-sm"
         title="添加订阅"
         aria-label="添加订阅"
         @click.stop="emit('openSubscribe')"
       >
-        <LuPlus class="icon-md" />
-      </m3e-icon-button>
+        <LuPlus class="size-4.5" />
+      </Button>
     </header>
 
-    <!-- Expanded (>= 840px) Pane Header -->
-    <header class="expanded-header">
-      <button type="button" class="account-heading-btn" @click="emit('openAccounts')">
-        <div class="md-title-medium heading-title">{{ bannerMeta.title }}</div>
-        <div class="md-label-small heading-sub">
+    <!-- Expanded (>= 840px) Header -->
+    <header
+      class="hidden md:flex shrink-0 items-center justify-between gap-2 border-b border-border px-3.5 pt-[calc(0.5rem+var(--safe-area-top))] pb-2.5"
+    >
+      <button
+        type="button"
+        class="min-w-0 text-left transition-opacity hover:opacity-80 cursor-pointer"
+        @click="emit('openAccounts')"
+      >
+        <div class="truncate text-sm font-semibold text-foreground">{{ bannerMeta.title }}</div>
+        <div class="truncate text-xs text-muted-foreground">
           {{ client.activeAccount?.name || 'XRSS' }}
         </div>
       </button>
-      <m3e-icon-button
+
+      <Button
+        variant="ghost"
+        size="icon-sm"
         title="刷新订阅"
         aria-label="刷新订阅"
         :disabled="refreshing"
         @click="emit('refresh')"
       >
-        <LuRefreshCw class="icon-sm" :class="{ 'is-spinning': refreshing }" />
-      </m3e-icon-button>
+        <LuRefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" />
+      </Button>
     </header>
 
     <!-- Pull-to-Refresh Scroll Body -->
-    <div class="scroll-stage">
+    <div class="relative flex-1 min-h-0 overflow-hidden">
       <PullRefreshIndicator
         :pull-distance="ptr.pullDistance.value"
         :progress="ptr.progress.value"
@@ -474,8 +495,8 @@ function onScrollMouseUp(): void {
 
       <div
         ref="scrollRef"
-        class="scroll-body"
-        :class="{ 'is-dragging': Boolean(draggingCatId) }"
+        class="h-full overflow-y-auto px-3.5 md:px-3 pb-[max(1.5rem,var(--safe-area-bottom))] overscroll-y-contain"
+        :class="draggingCatId ? 'overflow-y-hidden' : ''"
         :style="
           ptr.pullDistance.value > 0
             ? { transform: `translateY(${ptr.pullDistance.value * 0.45}px)` }
@@ -488,88 +509,106 @@ function onScrollMouseUp(): void {
         @mousemove="onScrollMouseMove"
         @mouseup="onScrollMouseUp"
       >
-        <div class="scroll-stack">
-          <!-- Compact ReadYou DisplayText -->
-          <button type="button" class="compact-account-btn" @click="emit('openAccounts')">
-            <h1 class="md-display-small compact-account-name">
+        <div class="flex flex-col gap-3 pt-2 md:pt-3">
+          <!-- Compact Account Display Heading -->
+          <button
+            type="button"
+            class="md:hidden w-fit text-left px-1 pt-1 transition-opacity hover:opacity-80 cursor-pointer"
+            @click="emit('openAccounts')"
+          >
+            <h1 class="text-2xl font-bold tracking-tight text-foreground truncate">
               {{ client.activeAccount?.name || 'Local' }}
             </h1>
           </button>
 
-          <!-- Expressive Hero Banner / All Scope Card -->
+          <!-- Hero Scope Card -->
           <button
             type="button"
-            class="hero-banner"
-            :class="{
-              'is-selected': !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId,
-            }"
+            class="hero-banner flex w-full items-center justify-between gap-3 rounded-xl border p-3.5 md:p-3 text-left transition-colors cursor-pointer"
+            :class="
+              !settingsOpen && !client.selectedCategoryId && !client.selectedFeedId
+                ? 'border-primary/30 bg-accent text-accent-foreground'
+                : 'border-border bg-card text-card-foreground hover:bg-accent/60'
+            "
             @click="emit('selectScope', { categoryId: null, feedId: null })"
           >
-            <div class="hero-left">
-              <span class="hero-icon-badge">
-                <component :is="bannerMeta.icon" class="hero-icon" />
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <component :is="bannerMeta.icon" class="size-4.5" />
               </span>
-              <div class="hero-text">
-                <div class="md-title-large hero-title-compact">{{ bannerMeta.title }}</div>
-                <div class="md-body-medium hero-desc-compact">{{ bannerMeta.desc }}</div>
-                <div class="md-title-small hero-title-expanded">全部</div>
-                <div class="md-body-small hero-desc-expanded">{{ desktopAllDesc }}</div>
+              <div class="min-w-0">
+                <div class="hero-title-compact md:hidden text-base font-semibold leading-tight text-foreground">
+                  {{ bannerMeta.title }}
+                </div>
+                <div class="hero-desc-compact md:hidden text-xs text-muted-foreground mt-0.5">
+                  {{ bannerMeta.desc }}
+                </div>
+                <div class="hidden md:block text-sm font-semibold leading-tight text-foreground">
+                  全部
+                </div>
+                <div class="hidden md:block text-xs text-muted-foreground mt-0.5">
+                  {{ desktopAllDesc }}
+                </div>
               </div>
             </div>
-            <LuChevronRight class="hero-chevron" />
+            <LuChevronRight class="size-4 shrink-0 text-muted-foreground" />
           </button>
 
-          <!-- Groups Section Header -->
-          <div v-if="orderedCategories.length" class="groups-header">
-            <span class="md-label-large groups-heading">订阅源</span>
-            <div class="groups-actions">
-              <m3e-button
+          <!-- Groups Header -->
+          <div v-if="orderedCategories.length" class="flex items-center justify-between px-1 pt-1">
+            <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              订阅源
+            </span>
+            <div class="flex items-center gap-1">
+              <Button
                 v-if="sortingGroups"
-                variant="filled"
-                size="extra-small"
+                size="sm"
+                class="h-7 px-2.5 text-xs"
                 @click="toggleSortingGroups"
               >
-                <LuCheck slot="icon" class="icon-xs" />
+                <LuCheck class="size-3.5" />
                 完成
-              </m3e-button>
+              </Button>
               <template v-else>
-                <m3e-icon-button
+                <Button
                   v-if="orderedCategories.length > 1"
-                  size="small"
+                  variant="ghost"
+                  size="icon-xs"
                   title="排序分组"
                   aria-label="排序分组"
                   @click="toggleSortingGroups"
                 >
-                  <LuArrowUpDown class="icon-sm is-primary" />
-                </m3e-icon-button>
-                <m3e-icon-button
-                  size="small"
+                  <LuArrowUpDown class="size-3.5 text-muted-foreground" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   :title="allGroupsCollapsed ? '全部展开' : '全部折叠'"
                   :aria-label="allGroupsCollapsed ? '全部展开' : '全部折叠'"
                   @click="toggleAllGroups"
                 >
-                  <LuChevronsUpDown v-if="allGroupsCollapsed" class="icon-sm is-primary" />
-                  <LuChevronsDownUp v-else class="icon-sm is-primary" />
-                </m3e-icon-button>
+                  <LuChevronsUpDown v-if="allGroupsCollapsed" class="size-3.5 text-muted-foreground" />
+                  <LuChevronsDownUp v-else class="size-3.5 text-muted-foreground" />
+                </Button>
               </template>
             </div>
           </div>
 
-          <!-- Compact Sortable List with 1:1 Clamped Floating Drag Preview -->
+          <!-- Sortable Group List (1:1 Clamped Floating Drag Preview) -->
           <div
             v-if="sortingGroups && orderedCategories.length"
             ref="sortListRef"
-            class="sort-list"
+            class="relative rounded-xl border border-border bg-card overflow-hidden"
           >
             <div
               v-for="(cat, catIdx) in orderedCategories"
               :key="cat.id"
-              class="sort-row"
-              :class="{
-                'is-shifting': Boolean(draggingCatId),
-                'is-ghost-slot': draggingCatId === cat.id,
-                'is-grabbable': orderedCategories.length > 1,
-              }"
+              class="flex h-11 items-center justify-between gap-2 border-b border-border/60 px-3 last:border-b-0 touch-none"
+              :class="[
+                draggingCatId ? 'transition-transform duration-150' : '',
+                draggingCatId === cat.id ? 'opacity-25' : '',
+                orderedCategories.length > 1 ? 'cursor-grab' : '',
+              ]"
               :style="
                 draggingCatId && draggingCatId !== cat.id
                   ? { transform: `translateY(${sortRowShiftY(catIdx)}px)` }
@@ -579,74 +618,83 @@ function onScrollMouseUp(): void {
               @touchmove.prevent
               @contextmenu.prevent
             >
-              <div class="sort-row-left">
-                <span class="grip-wrap" aria-hidden="true">
-                  <LuGripVertical class="icon-sm" />
-                </span>
-                <span class="md-title-small sort-row-title">{{ cat.title }}</span>
+              <div class="flex items-center gap-2 min-w-0">
+                <LuGripVertical class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span class="truncate text-sm font-medium text-foreground">{{ cat.title }}</span>
               </div>
 
-              <div data-sort-actions class="sort-row-actions">
-                <m3e-icon-button
-                  size="extra-small"
+              <div data-sort-actions class="flex items-center gap-0.5 shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   title="上移"
                   aria-label="上移"
                   :disabled="catIdx === 0"
                   @click.stop="moveCategory(catIdx, catIdx - 1)"
                 >
-                  <LuArrowUp class="icon-sm" />
-                </m3e-icon-button>
-                <m3e-icon-button
-                  size="extra-small"
+                  <LuArrowUp class="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   title="下移"
                   aria-label="下移"
                   :disabled="catIdx === orderedCategories.length - 1"
                   @click.stop="moveCategory(catIdx, catIdx + 1)"
                 >
-                  <LuArrowDown class="icon-sm" />
-                </m3e-icon-button>
+                  <LuArrowDown class="size-3.5" />
+                </Button>
               </div>
             </div>
 
-            <!-- 1:1 Clamped Floating Drag Preview -->
+            <!-- 1:1 Clamped Floating Drag Row -->
             <div
               v-if="draggingCat"
-              class="sort-floating-row"
+              class="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 rounded-lg border border-primary/40 bg-popover px-3 shadow-md"
               :style="{
                 height: `${dragRowHeight}px`,
                 transform: `translateY(${dragFloatingY}px)`,
               }"
             >
-              <div class="sort-row-left">
-                <span class="grip-wrap is-primary" aria-hidden="true">
-                  <LuGripVertical class="icon-sm" />
+              <div class="flex items-center gap-2 min-w-0">
+                <LuGripVertical class="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span class="truncate text-sm font-semibold text-foreground">
+                  {{ draggingCat.title }}
                 </span>
-                <span class="md-title-small sort-floating-title">{{ draggingCat.title }}</span>
               </div>
-              <div class="sort-row-actions is-dimmed">
-                <span class="sort-placeholder-btn"><LuArrowUp class="icon-sm" /></span>
-                <span class="sort-placeholder-btn"><LuArrowDown class="icon-sm" /></span>
+              <div class="flex items-center gap-0.5 opacity-40">
+                <span class="inline-flex size-7 items-center justify-center">
+                  <LuArrowUp class="size-3.5" />
+                </span>
+                <span class="inline-flex size-7 items-center justify-center">
+                  <LuArrowDown class="size-3.5" />
+                </span>
               </div>
             </div>
           </div>
 
           <!-- Group Cards with Feeds -->
           <template v-else>
-            <MdEmptyState
+            <EmptyState
               v-if="showStarredFiltered && visibleCategories.length === 0 && client.sidebar.feeds.length > 0"
               title="暂无星标文章"
               description="在阅读文章时点击星标，即可在此快速查看收藏内容。"
             >
-              <template #icon><LuStar class="icon-lg" /></template>
-            </MdEmptyState>
+              <template #icon><LuStar class="size-6" /></template>
+            </EmptyState>
 
-            <div v-for="cat in visibleCategories" :key="cat.id" class="group-card">
+            <div
+              v-for="cat in visibleCategories"
+              :key="cat.id"
+              class="rounded-xl border border-border bg-card overflow-hidden"
+            >
               <div
-                class="group-header"
-                :class="{
-                  'is-selected':
-                    !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId,
-                }"
+                class="group flex items-center justify-between gap-2 px-3 py-2.5 transition-colors cursor-pointer"
+                :class="
+                  !settingsOpen && client.selectedCategoryId === cat.id && !client.selectedFeedId
+                    ? 'bg-accent text-accent-foreground'
+                    : 'hover:bg-accent/50'
+                "
                 @pointerdown="groupPress.onPointerDown(cat, $event)"
                 @pointermove="groupPress.onPointerMove($event)"
                 @pointerup="groupPress.onPointerEnd()"
@@ -655,44 +703,54 @@ function onScrollMouseUp(): void {
                 @contextmenu="groupPress.onContextMenu(cat, $event)"
                 @click="onSelectGroup(cat)"
               >
-                <span class="group-title">{{ cat.title }}</span>
-                <div class="group-header-right">
+                <span class="truncate text-sm font-semibold text-foreground flex-1">
+                  {{ cat.title }}
+                </span>
+
+                <div class="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     title="编辑分组"
                     aria-label="编辑分组"
-                    class="hover-more-btn"
+                    class="hidden md:inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-accent hover:text-foreground cursor-pointer"
                     @click.stop="emit('openGroupOptions', cat)"
                   >
-                    <LuMoreVertical class="icon-xs" />
+                    <LuMoreVertical class="size-3.5" />
                   </button>
-                  <span v-if="categoryCountForFilter(cat) > 0" class="unread-pill md-label-small">
+                  <span
+                    v-if="categoryCountForFilter(cat) > 0"
+                    class="unread-pill inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary px-1.5 text-[11px] font-medium text-secondary-foreground tabular-nums"
+                  >
                     {{ categoryCountForFilter(cat) }}
                   </span>
                   <button
                     v-if="feedsInCategory(cat.id).length > 0"
                     type="button"
-                    class="collapse-btn"
+                    class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
                     :title="collapsedCats[cat.id] ? '展开' : '折叠'"
                     @click.stop="toggleCategoryCollapse(cat.id)"
                   >
-                    <LuChevronDown v-if="collapsedCats[cat.id]" class="icon-sm" />
-                    <LuChevronUp v-else class="icon-sm" />
+                    <LuChevronDown v-if="collapsedCats[cat.id]" class="size-3.5" />
+                    <LuChevronUp v-else class="size-3.5" />
                   </button>
                 </div>
               </div>
 
               <div
                 v-if="!sortingGroups && !collapsedCats[cat.id] && feedsInCategory(cat.id).length"
-                class="feed-list"
+                class="flex flex-col gap-0.5 border-t border-border/60 p-1.5"
               >
                 <div
                   v-for="feed in feedsInCategory(cat.id)"
                   :key="feed.id"
                   role="button"
                   tabindex="0"
-                  class="feed-row"
-                  :class="{ 'is-selected': !settingsOpen && client.selectedFeedId === feed.id }"
+                  class="group/feed flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer"
+                  :class="
+                    !settingsOpen && client.selectedFeedId === feed.id
+                      ? 'bg-accent text-accent-foreground font-medium'
+                      : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
+                  "
                   @pointerdown="feedPress.onPointerDown(feed, $event)"
                   @pointermove="feedPress.onPointerMove"
                   @pointerup="feedPress.onPointerEnd"
@@ -706,25 +764,34 @@ function onScrollMouseUp(): void {
                     v-if="feed.icon_url"
                     :src="feed.icon_url"
                     alt=""
-                    class="feed-favicon"
+                    class="size-5 shrink-0 rounded-sm bg-muted object-cover"
                   />
-                  <span v-else class="feed-initial md-label-small">
+                  <span
+                    v-else
+                    class="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-[11px] font-semibold text-primary"
+                  >
                     {{ feedInitial(feed.title) }}
                   </span>
-                  <span class="md-body-medium feed-title">{{ feed.title }}</span>
+                  <span class="flex-1 min-w-0 truncate text-sm text-foreground">
+                    {{ feed.title }}
+                  </span>
                   <button
                     type="button"
                     title="编辑订阅源"
                     aria-label="编辑订阅源"
-                    class="hover-more-btn"
+                    class="hidden md:inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/feed:opacity-100 hover:bg-accent hover:text-foreground cursor-pointer"
                     @click.stop="emit('openFeedOptions', feed)"
                   >
-                    <LuMoreVertical class="icon-xs" />
+                    <LuMoreVertical class="size-3.5" />
                   </button>
                   <span
                     v-if="feedCountForFilter(feed) > 0"
-                    class="unread-pill md-label-small"
-                    :class="{ 'is-on-selected': !settingsOpen && client.selectedFeedId === feed.id }"
+                    class="unread-pill inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums"
+                    :class="
+                      !settingsOpen && client.selectedFeedId === feed.id
+                        ? 'bg-primary/15 text-primary'
+                        : 'bg-secondary text-secondary-foreground'
+                    "
                   >
                     {{ feedCountForFilter(feed) }}
                   </span>
@@ -736,675 +803,29 @@ function onScrollMouseUp(): void {
           <!-- Skeleton while loading -->
           <div
             v-if="client.loadingSidebar && client.sidebar.feeds.length === 0 && orderedCategories.length === 0"
-            class="skeleton-stack"
+            class="flex flex-col gap-2.5 pt-1"
             aria-busy="true"
           >
-            <div v-for="n in 3" :key="n" class="skeleton-card">
-              <div class="skel-bar skel-short" />
-              <div class="skel-bar skel-long" />
-              <div class="skel-bar skel-mid" />
+            <div
+              v-for="n in 3"
+              :key="n"
+              class="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5 animate-pulse"
+            >
+              <div class="h-4 w-24 rounded-full bg-muted" />
+              <div class="h-3 w-4/5 rounded bg-muted/80" />
+              <div class="h-3 w-3/5 rounded bg-muted/60" />
             </div>
           </div>
 
-          <MdEmptyState
+          <EmptyState
             v-else-if="!client.loadingSidebar && client.sidebar.feeds.length === 0 && orderedCategories.length === 0"
             title="尚未添加订阅"
             description="点击右上角加号添加订阅源，或下拉刷新同步云端账户。"
           >
-            <template #icon><LuRss class="icon-lg" /></template>
-          </MdEmptyState>
+            <template #icon><LuRss class="size-6" /></template>
+          </EmptyState>
         </div>
       </div>
     </div>
   </aside>
 </template>
-
-<style scoped>
-.feeds-pane {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  flex-shrink: 0;
-  background: var(--md-sys-color-surface);
-  border-right: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent);
-  overflow: hidden;
-  user-select: none;
-}
-
-@media (min-width: 840px) {
-  .feeds-pane {
-    flex: none;
-    width: 100%;
-    height: 100%;
-    border-right: none;
-  }
-}
-
-.compact-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 3rem;
-  padding: calc(0.375rem + var(--safe-area-top)) 0.5rem 0;
-  background: var(--md-sys-color-surface);
-  flex-shrink: 0;
-}
-
-@media (min-width: 840px) {
-  .compact-header {
-    display: none;
-  }
-}
-
-.expanded-header {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 3.5rem;
-  padding: calc(0.5rem + var(--safe-area-top)) 1rem 0.25rem;
-  flex-shrink: 0;
-}
-
-@media (min-width: 840px) {
-  .expanded-header {
-    display: flex;
-  }
-}
-
-.account-heading-btn {
-  text-align: left;
-  min-width: 0;
-  border: none;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  transition: opacity 150ms ease;
-}
-
-.account-heading-btn:hover {
-  opacity: 0.8;
-}
-
-.heading-title {
-  color: var(--md-sys-color-on-surface);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.heading-sub {
-  color: var(--md-sys-color-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scroll-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.scroll-body {
-  height: 100%;
-  overflow-y: auto;
-  padding: 0 1rem max(1.5rem, var(--safe-area-bottom));
-  overscroll-behavior-y: contain;
-}
-
-@media (min-width: 840px) {
-  .scroll-body {
-    padding-top: 0.25rem;
-  }
-}
-
-.scroll-body.is-dragging {
-  touch-action: none;
-}
-
-.scroll-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
-}
-
-.compact-account-btn {
-  width: 100%;
-  text-align: left;
-  padding: 0.25rem 0.5rem;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-@media (min-width: 840px) {
-  .compact-account-btn {
-    display: none;
-  }
-}
-
-.compact-account-name {
-  color: var(--md-sys-color-on-surface);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hero-banner {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 1.25rem;
-  border-radius: var(--md-sys-shape-corner-extra-large-increased);
-  border: 1px solid transparent;
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  box-shadow: var(--md-sys-elevation-1);
-  text-align: left;
-  cursor: pointer;
-  transition: transform 150ms ease, background-color 150ms ease;
-}
-
-.hero-banner:active {
-  transform: scale(0.985);
-}
-
-@media (min-width: 840px) {
-  .hero-banner {
-    padding: 0.875rem 1rem;
-    border-radius: var(--md-sys-shape-corner-extra-large);
-    box-shadow: none;
-    background: var(--md-sys-color-surface-container-low);
-    color: var(--md-sys-color-on-surface);
-    border-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 22%, transparent);
-  }
-
-  .hero-banner:hover {
-    background: var(--md-sys-color-surface-container);
-  }
-
-  .hero-banner.is-selected {
-    background: color-mix(in srgb, var(--md-sys-color-secondary-container) 78%, transparent);
-    color: var(--md-sys-color-on-secondary-container);
-    border-color: transparent;
-  }
-}
-
-.hero-left {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  min-width: 0;
-}
-
-@media (min-width: 840px) {
-  .hero-left {
-    gap: 0.75rem;
-  }
-}
-
-.hero-icon-badge {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent);
-  color: var(--md-sys-color-on-primary-container);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-@media (min-width: 840px) {
-  .hero-icon-badge {
-    width: 2.25rem;
-    height: 2.25rem;
-    background: var(--md-sys-color-surface-container-high);
-    color: var(--md-sys-color-on-surface-variant);
-  }
-
-  .hero-banner.is-selected .hero-icon-badge {
-    background: color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent);
-    color: var(--md-sys-color-primary);
-  }
-}
-
-.hero-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.hero-text {
-  min-width: 0;
-}
-
-.hero-desc-compact {
-  opacity: 0.8;
-  margin-top: 0.125rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hero-title-expanded,
-.hero-desc-expanded {
-  display: none;
-}
-
-@media (min-width: 840px) {
-  .hero-title-compact,
-  .hero-desc-compact {
-    display: none;
-  }
-
-  .hero-title-expanded {
-    display: block;
-    font-weight: 600;
-  }
-
-  .hero-desc-expanded {
-    display: block;
-    opacity: 0.75;
-    margin-top: 0.125rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.hero-chevron {
-  width: 1.25rem;
-  height: 1.25rem;
-  opacity: 0.7;
-  flex-shrink: 0;
-}
-
-.groups-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 2.5rem;
-  padding-inline: 0.5rem;
-  margin-top: 0.25rem;
-}
-
-.groups-heading {
-  color: var(--md-sys-color-primary);
-  letter-spacing: 0.025em;
-}
-
-.groups-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-/* Compact 1:1 Clamped Sortable List */
-.sort-list {
-  position: relative;
-  border-radius: var(--md-sys-shape-corner-extra-large);
-  background: var(--md-sys-color-surface-container-low);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
-  overflow: hidden;
-}
-
-.sort-row {
-  position: relative;
-  display: flex;
-  height: 3rem;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.625rem;
-  padding-inline: 0.75rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 20%, transparent);
-  user-select: none;
-  touch-action: none;
-  transition: background-color 150ms ease;
-}
-
-.sort-row:last-of-type {
-  border-bottom: none;
-}
-
-.sort-row:hover {
-  background: var(--md-sys-color-surface-container);
-}
-
-.sort-row.is-shifting {
-  transition: transform 150ms var(--md-sys-motion-easing-standard);
-}
-
-.sort-row.is-ghost-slot {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.sort-row.is-grabbable {
-  cursor: grab;
-}
-
-.sort-row.is-grabbable:active {
-  cursor: grabbing;
-}
-
-.sort-row-left {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 0.625rem;
-}
-
-.grip-wrap {
-  display: flex;
-  width: 1.25rem;
-  height: 1.75rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.sort-row-title,
-.sort-floating-title {
-  color: var(--md-sys-color-on-surface);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
-
-.sort-floating-title {
-  font-weight: 600;
-}
-
-.sort-row-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex-shrink: 0;
-}
-
-.sort-row-actions.is-dimmed {
-  opacity: 0.45;
-}
-
-.sort-floating-row {
-  pointer-events: none;
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.625rem;
-  padding-inline: 0.75rem;
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface);
-  box-shadow: var(--md-sys-elevation-2);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
-  border-radius: var(--md-sys-shape-corner-medium);
-}
-
-.sort-placeholder-btn {
-  width: 1.75rem;
-  height: 1.75rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-/* Group Cards */
-.group-card {
-  border-radius: var(--md-sys-shape-corner-extra-large-increased);
-  background: var(--md-sys-color-surface-container-low);
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 22%, transparent);
-}
-
-@media (min-width: 840px) {
-  .group-card {
-    border-radius: var(--md-sys-shape-corner-extra-large);
-  }
-}
-
-.group-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.9rem 0.875rem 0.9rem 1.25rem;
-  color: var(--md-sys-color-on-surface);
-  cursor: pointer;
-  transition: background-color 150ms ease;
-}
-
-@media (min-width: 840px) {
-  .group-header {
-    padding: 0.8rem 0.625rem 0.8rem 1rem;
-  }
-}
-
-.group-header:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent);
-}
-
-.group-header.is-selected {
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 80%, transparent);
-  color: var(--md-sys-color-on-secondary-container);
-}
-
-.group-title {
-  font-size: 1rem;
-  line-height: 1.4;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
-
-@media (min-width: 840px) {
-  .group-title {
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-}
-
-.group-header-right {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  flex-shrink: 0;
-}
-
-.hover-more-btn {
-  display: none;
-  width: 1.75rem;
-  height: 1.75rem;
-  border: none;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: transparent;
-  color: var(--md-sys-color-on-surface-variant);
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity 150ms ease, background-color 150ms ease;
-}
-
-@media (min-width: 840px) {
-  .hover-more-btn {
-    display: inline-flex;
-  }
-
-  .group-header:hover .hover-more-btn,
-  .feed-row:hover .hover-more-btn {
-    opacity: 1;
-  }
-
-  .hover-more-btn:hover {
-    background: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
-  }
-}
-
-.collapse-btn {
-  width: 1.75rem;
-  height: 1.75rem;
-  border: none;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface-variant);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 150ms ease;
-}
-
-.collapse-btn:hover {
-  background: var(--md-sys-color-surface-container-highest);
-}
-
-.feed-list {
-  padding: 0 0.625rem 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-
-@media (min-width: 840px) {
-  .feed-list {
-    padding: 0 0.5rem 0.625rem;
-  }
-}
-
-.feed-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0.5rem 0.625rem 0.75rem;
-  border-radius: var(--md-sys-shape-corner-large);
-  text-align: left;
-  color: var(--md-sys-color-on-surface-variant);
-  cursor: pointer;
-  transition: background-color 150ms ease, transform 150ms ease;
-}
-
-.feed-row:active {
-  transform: scale(0.985);
-}
-
-.feed-row:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent);
-}
-
-.feed-row.is-selected {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-  font-weight: 500;
-}
-
-.feed-favicon {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: var(--md-sys-shape-corner-small);
-  object-fit: cover;
-  flex-shrink: 0;
-  background: var(--md-sys-color-surface-container-high);
-}
-
-.feed-initial {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
-  color: var(--md-sys-color-primary);
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.feed-title {
-  flex: 1;
-  min-width: 0;
-  color: var(--md-sys-color-on-surface);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.unread-pill {
-  padding-inline: 0.5rem;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface-variant);
-  font-weight: 500;
-  flex-shrink: 0;
-}
-
-.unread-pill.is-on-selected {
-  background: color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent);
-  color: var(--md-sys-color-on-secondary-container);
-}
-
-.skeleton-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding-top: 0.25rem;
-}
-
-.skeleton-card {
-  border-radius: var(--md-sys-shape-corner-extra-large);
-  background: var(--md-sys-color-surface-container-low);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 20%, transparent);
-  padding: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-  animation: xrss-pulse 1.5s ease-in-out infinite;
-}
-
-.skel-bar {
-  height: 0.875rem;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container-high);
-}
-
-.skel-short { width: 7rem; height: 1rem; border-radius: 9999px; }
-.skel-long { width: 80%; opacity: 0.8; }
-.skel-mid { width: 60%; opacity: 0.6; }
-
-@keyframes xrss-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-.is-primary { color: var(--md-sys-color-primary); }
-.is-spinning { animation: xrss-spin 0.8s linear infinite; }
-@keyframes xrss-spin { to { transform: rotate(360deg); } }
-
-.icon-xs { width: 0.875rem; height: 0.875rem; }
-.icon-sm { width: 1rem; height: 1rem; }
-.icon-md { width: 1.25rem; height: 1.25rem; }
-.icon-lg { width: 1.5rem; height: 1.5rem; }
-</style>

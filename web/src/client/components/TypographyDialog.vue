@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { LuUpload } from 'vue-icons-plus/lu'
-import { MdSelect } from '@/components/ui'
+import { Button, Dialog, Select, Separator, Slider, Switch } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import {
   buildReaderFontOptions,
@@ -10,7 +10,7 @@ import {
   type ReaderWidth,
 } from '../stores/client'
 
-const props = defineProps<{
+defineProps<{
   open: boolean
 }>()
 
@@ -49,31 +49,15 @@ async function onFontFileSelected(ev: Event): Promise<void> {
     uploadingFont.value = false
   }
 }
-
-function readSliderNum(ev: Event, fallback: number): number {
-  const v = Number((ev.target as { value?: number }).value)
-  return Number.isFinite(v) ? v : fallback
-}
-
-function onClosed(): void {
-  if (props.open) emit('close')
-}
 </script>
 
 <template>
-  <m3e-dialog
-    class="typography-dialog"
-    dismissible
-    :open="open"
-    @closed="onClosed"
-  >
-    <span slot="header">阅读排版与交互</span>
-
-    <div class="typo-stack">
-      <div class="typo-grid">
-        <div class="font-picker-row">
-          <MdSelect
-            class="font-select"
+  <Dialog :open="open" title="阅读排版与交互" content-class="max-w-xl" @close="emit('close')">
+    <div class="flex flex-col gap-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+        <div class="flex items-end gap-2 min-w-0">
+          <Select
+            class="flex-1 min-w-0"
             :model-value="client.readerPrefs.fontFamily"
             label="正文字体"
             searchable
@@ -81,28 +65,28 @@ function onClosed(): void {
             :options="fontOptions"
             @update:model-value="(v) => (client.readerPrefs.fontFamily = v as ReaderFontFamily)"
           />
-          <m3e-button
-            variant="tonal"
-            size="small"
+          <Button
+            variant="secondary"
+            size="sm"
+            class="h-9 shrink-0"
             :disabled="uploadingFont"
             title="导入字体文件（TTF / OTF / WOFF / WOFF2）"
-            class="import-btn"
             @click="fileInputRef?.click()"
           >
-            <LuUpload slot="icon" class="icon-sm" />
+            <LuUpload class="size-3.5" />
             导入
-          </m3e-button>
+          </Button>
           <input
             ref="fileInputRef"
             type="file"
             accept="*/*"
-            class="hidden-file"
+            class="hidden"
             :disabled="uploadingFont"
             @change="onFontFileSelected"
           />
         </div>
 
-        <MdSelect
+        <Select
           :model-value="client.readerPrefs.maxWidth"
           label="正文宽度"
           :options="widthOptions"
@@ -110,201 +94,92 @@ function onClosed(): void {
         />
       </div>
 
-      <div class="slider-group">
-        <div class="slider-header md-label-large">
-          <span class="slider-label">字号</span>
-          <span class="slider-val">{{ client.readerPrefs.fontSize }}px</span>
-        </div>
-        <m3e-slider :min="14" :max="24" :step="1" labelled size="small" class="full-slider">
-          <m3e-slider-thumb
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between text-xs font-medium">
+            <span class="text-muted-foreground">字号</span>
+            <span class="text-foreground tabular-nums">{{ client.readerPrefs.fontSize }}px</span>
+          </div>
+          <Slider
+            :model-value="client.readerPrefs.fontSize"
+            :min="14"
+            :max="24"
+            :step="1"
             aria-label="字号"
-            :value="client.readerPrefs.fontSize"
-            @input="(e: Event) => (client.readerPrefs.fontSize = readSliderNum(e, client.readerPrefs.fontSize))"
+            @update:model-value="(v) => (client.readerPrefs.fontSize = v)"
           />
-        </m3e-slider>
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-header md-label-large">
-          <span class="slider-label">行高</span>
-          <span class="slider-val">{{ client.readerPrefs.lineHeight.toFixed(1) }}</span>
         </div>
-        <m3e-slider :min="1.4" :max="2.2" :step="0.1" labelled size="small" class="full-slider">
-          <m3e-slider-thumb
+
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between text-xs font-medium">
+            <span class="text-muted-foreground">行高</span>
+            <span class="text-foreground tabular-nums">{{ client.readerPrefs.lineHeight.toFixed(1) }}</span>
+          </div>
+          <Slider
+            :model-value="client.readerPrefs.lineHeight"
+            :min="1.4"
+            :max="2.2"
+            :step="0.1"
             aria-label="行高"
-            :value="client.readerPrefs.lineHeight"
-            @input="(e: Event) => (client.readerPrefs.lineHeight = readSliderNum(e, client.readerPrefs.lineHeight))"
+            @update:model-value="(v) => (client.readerPrefs.lineHeight = v)"
           />
-        </m3e-slider>
-      </div>
-
-      <div class="slider-group">
-        <div class="slider-header md-label-large">
-          <span class="slider-label">图片圆角</span>
-          <span class="slider-val">{{ client.readerPrefs.imageBorderRadius }}px</span>
         </div>
-        <m3e-slider :min="0" :max="32" :step="2" labelled size="small" class="full-slider">
-          <m3e-slider-thumb
+
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between text-xs font-medium">
+            <span class="text-muted-foreground">图片圆角</span>
+            <span class="text-foreground tabular-nums">{{ client.readerPrefs.imageBorderRadius }}px</span>
+          </div>
+          <Slider
+            :model-value="client.readerPrefs.imageBorderRadius"
+            :min="0"
+            :max="32"
+            :step="2"
             aria-label="图片圆角"
-            :value="client.readerPrefs.imageBorderRadius"
-            @input="(e: Event) => (client.readerPrefs.imageBorderRadius = readSliderNum(e, client.readerPrefs.imageBorderRadius))"
+            @update:model-value="(v) => (client.readerPrefs.imageBorderRadius = v)"
           />
-        </m3e-slider>
+        </div>
       </div>
 
-      <m3e-divider />
+      <Separator />
 
-      <div class="switches-stack">
-        <label class="switch-row">
-          <span class="switch-text">
-            <span class="md-body-large switch-title">仿生阅读</span>
-            <span class="md-body-small switch-desc">加粗英文单词前半段以提升扫读速度</span>
-          </span>
-          <m3e-switch
-            icons="selected"
-            :checked="client.readerPrefs.bionicReading"
-            @change="(e: Event) => (client.readerPrefs.bionicReading = Boolean((e.target as { checked?: boolean }).checked))"
+      <div class="flex flex-col gap-3.5">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <span class="text-sm font-medium text-foreground">仿生阅读</span>
+            <span class="text-xs text-muted-foreground">加粗英文单词前半段以提升扫读速度</span>
+          </div>
+          <Switch
+            :model-value="client.readerPrefs.bionicReading"
+            @update:model-value="(v) => (client.readerPrefs.bionicReading = v)"
           />
-        </label>
+        </div>
 
-        <label class="switch-row">
-          <span class="switch-text">
-            <span class="md-body-large switch-title">列表封面缩略图</span>
-            <span class="md-body-small switch-desc">在文章流卡片右侧预览首图</span>
-          </span>
-          <m3e-switch
-            icons="selected"
-            :checked="client.readerPrefs.showThumbnails"
-            @change="(e: Event) => (client.readerPrefs.showThumbnails = Boolean((e.target as { checked?: boolean }).checked))"
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <span class="text-sm font-medium text-foreground">列表封面缩略图</span>
+            <span class="text-xs text-muted-foreground">在文章流卡片右侧预览首图</span>
+          </div>
+          <Switch
+            :model-value="client.readerPrefs.showThumbnails"
+            @update:model-value="(v) => (client.readerPrefs.showThumbnails = v)"
           />
-        </label>
+        </div>
 
-        <label class="switch-row">
-          <span class="switch-text">
-            <span class="md-body-large switch-title">打开文章时自动标为已读</span>
-          </span>
-          <m3e-switch
-            icons="selected"
-            :checked="client.readerPrefs.markReadOnOpen"
-            @change="(e: Event) => (client.readerPrefs.markReadOnOpen = Boolean((e.target as { checked?: boolean }).checked))"
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <span class="text-sm font-medium text-foreground">打开文章时自动标为已读</span>
+          </div>
+          <Switch
+            :model-value="client.readerPrefs.markReadOnOpen"
+            @update:model-value="(v) => (client.readerPrefs.markReadOnOpen = v)"
           />
-        </label>
+        </div>
       </div>
     </div>
 
-    <div slot="actions" class="dialog-actions">
-      <m3e-button variant="filled" @click="emit('close')">完成</m3e-button>
-    </div>
-  </m3e-dialog>
+    <template #footer>
+      <Button size="sm" @click="emit('close')">完成</Button>
+    </template>
+  </Dialog>
 </template>
-
-<style scoped>
-.typography-dialog {
-  --m3e-dialog-max-width: min(36rem, calc(100vw - 2rem));
-  --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
-}
-
-.typo-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 1.125rem;
-}
-
-.typo-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.875rem;
-  align-items: end;
-}
-
-@media (min-width: 600px) {
-  .typo-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.font-picker-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.font-select {
-  flex: 1;
-  min-width: 0;
-}
-
-.import-btn {
-  flex-shrink: 0;
-  margin-bottom: 0.35rem;
-}
-
-.hidden-file {
-  display: none;
-}
-
-.slider-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.slider-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.slider-label {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.slider-val {
-  color: var(--md-sys-color-primary);
-  font-weight: 500;
-}
-
-.full-slider {
-  width: 100%;
-}
-
-.switches-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.switch-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  cursor: pointer;
-  user-select: none;
-}
-
-.switch-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.switch-title {
-  color: var(--md-sys-color-on-surface);
-}
-
-.switch-desc {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.icon-sm {
-  width: 1rem;
-  height: 1rem;
-}
-</style>

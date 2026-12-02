@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { LuCheck, LuCompass, LuDownload, LuPlus, LuUpload, LuX } from 'vue-icons-plus/lu'
-import { MdTextField } from '@/components/ui'
+import { Button, Dialog, Field } from '@/components/ui'
 import { useSnackbarStore } from '@/stores/snackbar'
 import { clientApi, type ClientDiscoveredFeedDto } from '../api'
 import { useClientStore } from '../stores/client'
@@ -58,15 +58,11 @@ watch(
   },
 )
 
-watch(
-  categories,
-  () => {
-    if (props.open) {
-      syncDefaultCategory(false)
-    }
-  },
-  { deep: false },
-)
+watch(categories, () => {
+  if (props.open) {
+    syncDefaultCategory(false)
+  }
+})
 
 async function handleDiscover(): Promise<void> {
   if (!url.value.trim()) return
@@ -168,284 +164,179 @@ async function handleExportOpml(): Promise<void> {
     snackbar.show(err instanceof Error ? err.message : String(err), 'error')
   }
 }
-
-function onClosed(): void {
-  if (props.open) emit('close')
-}
 </script>
 
 <template>
-  <m3e-dialog
-    class="subscribe-modal"
-    dismissible
-    :open="open"
-    @closed="onClosed"
-  >
-    <span slot="header">添加订阅</span>
-
-    <div class="modal-stack">
-      <m3e-chip-set v-if="isLocal">
-        <m3e-filter-chip :selected="tab === 'feed'" @click="tab = 'feed'">
+  <Dialog :open="open" title="添加订阅" content-class="max-w-lg" @close="emit('close')">
+    <div class="flex flex-col gap-4">
+      <!-- Segmented Tabs -->
+      <div class="inline-flex w-fit items-center rounded-lg bg-muted p-1">
+        <button
+          type="button"
+          class="rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer"
+          :class="
+            tab === 'feed'
+              ? 'bg-background text-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="tab = 'feed'"
+        >
           添加订阅源
-        </m3e-filter-chip>
-        <m3e-filter-chip :selected="tab === 'opml'" @click="tab = 'opml'">
+        </button>
+        <button
+          v-if="isLocal"
+          type="button"
+          class="rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer"
+          :class="
+            tab === 'opml'
+              ? 'bg-background text-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="tab = 'opml'"
+        >
           OPML 导入导出
-        </m3e-filter-chip>
-      </m3e-chip-set>
+        </button>
+      </div>
 
       <template v-if="tab === 'feed'">
-        <div class="url-discover-row">
-          <MdTextField
+        <div class="flex items-end gap-2">
+          <Field
             v-model="url"
+            class="flex-1 min-w-0"
             label="订阅地址"
             placeholder="https://example.com/rss.xml"
           />
-          <m3e-button
-            variant="tonal"
-            :disabled="discovering"
-            class="discover-btn"
+          <Button
+            variant="secondary"
+            size="sm"
+            class="h-9 shrink-0"
+            :disabled="discovering || !url.trim()"
             @click="handleDiscover"
           >
-            <LuCompass slot="icon" class="icon-sm" />
-            {{ discovering ? '探测中' : '探测' }}
-          </m3e-button>
+            <LuCompass class="size-3.5" />
+            {{ discovering ? '探测中...' : '探测' }}
+          </Button>
         </div>
 
-        <div v-if="discovered.length" class="discovered-list">
+        <div
+          v-if="discovered.length"
+          class="flex flex-col gap-1 rounded-lg border border-border bg-muted/40 p-2"
+        >
           <button
             v-for="item in discovered"
             :key="item.url"
             type="button"
-            class="discovered-item"
+            class="flex flex-col rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent cursor-pointer"
             @click="pickDiscovered(item)"
           >
-            <div class="md-label-large discovered-title">{{ item.title }}</div>
-            <div class="md-body-small discovered-url">{{ item.url }}</div>
+            <span class="text-sm font-medium text-foreground truncate">{{ item.title }}</span>
+            <span class="text-xs text-muted-foreground truncate">{{ item.url }}</span>
           </button>
         </div>
 
-        <div v-if="categories.length || canCreateGroup" class="group-section">
-          <span class="md-label-medium group-label">添加到分组</span>
-          <div class="group-chips">
-            <m3e-filter-chip
+        <div class="flex flex-col gap-2">
+          <span class="text-xs font-medium text-muted-foreground">添加到分组</span>
+          <div class="flex max-h-36 flex-wrap items-center gap-1.5 overflow-y-auto py-0.5">
+            <button
               v-for="cat in categories"
               :key="cat.id"
-              :selected="categoryId === cat.id"
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
+              :class="
+                categoryId === cat.id
+                  ? 'border-primary/40 bg-primary text-primary-foreground'
+                  : 'border-border bg-background text-foreground hover:bg-accent'
+              "
               @click="categoryId = cat.id"
             >
-              <LuCheck v-if="categoryId === cat.id" slot="icon" class="icon-xs" />
+              <LuCheck v-if="categoryId === cat.id" class="size-3.5" />
               {{ cat.title }}
-            </m3e-filter-chip>
+            </button>
 
-            <m3e-icon-button
+            <Button
               v-if="canCreateGroup && !creatingGroup"
-              variant="tonal"
-              size="small"
+              variant="outline"
+              size="icon-sm"
               title="新建分组"
               aria-label="新建分组"
               @click="creatingGroup = true"
             >
-              <LuPlus class="icon-sm" />
-            </m3e-icon-button>
+              <LuPlus class="size-3.5" />
+            </Button>
           </div>
 
-          <div v-if="creatingGroup" class="new-group-row">
-            <MdTextField
+          <div v-if="creatingGroup" class="flex items-end gap-2 pt-1">
+            <Field
               v-model="newGroupTitle"
+              class="flex-1 min-w-0"
               label="新分组名称"
               placeholder="输入分组名"
             />
-            <m3e-button
-              variant="tonal"
-              size="small"
+            <Button
+              variant="secondary"
+              size="sm"
+              class="h-9 shrink-0"
               :disabled="creatingGroupBusy || !newGroupTitle.trim()"
               @click="handleCreateGroup"
             >
               创建
-            </m3e-button>
-            <m3e-icon-button
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="h-9 shrink-0"
               title="取消"
               aria-label="取消"
               @click="creatingGroup = false; newGroupTitle = ''"
             >
-              <LuX class="icon-sm" />
-            </m3e-icon-button>
+              <LuX class="size-4" />
+            </Button>
           </div>
         </div>
 
-        <MdTextField v-model="title" label="自定义名称（可选）" />
+        <Field v-model="title" label="自定义名称（可选）" placeholder="留空自动使用源标题" />
       </template>
 
       <template v-else>
-        <div class="opml-actions">
-          <m3e-button variant="tonal" size="small" @click="handleExportOpml">
-            <LuDownload slot="icon" class="icon-sm" />
+        <div class="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" @click="handleExportOpml">
+            <LuDownload class="size-3.5" />
             导出 OPML
-          </m3e-button>
-          <m3e-button
-            variant="outlined"
-            size="small"
-            @click="opmlFileInputRef?.click()"
-          >
-            <LuUpload slot="icon" class="icon-sm" />
+          </Button>
+          <Button variant="outline" size="sm" @click="opmlFileInputRef?.click()">
+            <LuUpload class="size-3.5" />
             选择 .opml 文件
-          </m3e-button>
+          </Button>
           <input
             ref="opmlFileInputRef"
             type="file"
             accept=".opml,.xml"
-            class="hidden-file"
+            class="hidden"
             @change="onOpmlFile"
           />
         </div>
-        <MdTextField v-model="opmlText" multiline :rows="6" placeholder="粘贴 OPML 内容..." />
+        <Field v-model="opmlText" multiline :rows="6" placeholder="粘贴 OPML 内容..." />
       </template>
     </div>
 
-    <div slot="actions" class="dialog-actions">
-      <m3e-button variant="text" @click="emit('close')">取消</m3e-button>
-      <m3e-button
+    <template #footer>
+      <Button variant="ghost" size="sm" @click="emit('close')">取消</Button>
+      <Button
         v-if="tab === 'feed'"
-        variant="filled"
+        size="sm"
         :disabled="submitting || !url.trim()"
         @click="handleSubscribe"
       >
         {{ submitting ? '订阅中...' : '订阅' }}
-      </m3e-button>
-      <m3e-button
+      </Button>
+      <Button
         v-else
-        variant="filled"
+        size="sm"
         :disabled="submitting || !opmlText.trim()"
         @click="handleImportOpml"
       >
         {{ submitting ? '导入中...' : '导入 OPML' }}
-      </m3e-button>
-    </div>
-  </m3e-dialog>
+      </Button>
+    </template>
+  </Dialog>
 </template>
-
-<style scoped>
-.subscribe-modal {
-  --m3e-dialog-max-width: min(34rem, calc(100vw - 2rem));
-  --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
-}
-
-.modal-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-width: 0;
-}
-
-.url-discover-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.url-discover-row > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-
-.discover-btn {
-  flex-shrink: 0;
-}
-
-.discovered-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.5rem;
-  border-radius: var(--md-sys-shape-corner-large);
-  background: var(--md-sys-color-surface-container);
-}
-
-.discovered-item {
-  width: 100%;
-  text-align: left;
-  padding: 0.5rem 0.75rem;
-  border: none;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: transparent;
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-
-.discovered-item:hover {
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 60%, transparent);
-}
-
-.discovered-title {
-  color: var(--md-sys-color-on-surface);
-}
-
-.discovered-url {
-  color: var(--md-sys-color-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.group-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.group-label {
-  color: var(--md-sys-color-on-surface-variant);
-  padding-inline: 0.25rem;
-}
-
-.group-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  max-height: 10rem;
-  overflow-y: auto;
-  padding-block: 0.125rem;
-}
-
-.new-group-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding-top: 0.25rem;
-  min-width: 0;
-}
-
-.new-group-row > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-
-.opml-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.hidden-file {
-  display: none;
-}
-
-.dialog-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.icon-sm {
-  width: 1rem;
-  height: 1rem;
-}
-
-.icon-xs {
-  width: 0.875rem;
-  height: 0.875rem;
-}
-</style>
