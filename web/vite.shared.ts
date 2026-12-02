@@ -1,5 +1,4 @@
 import { fileURLToPath, URL } from 'node:url'
-import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import type { PluginOption } from 'vite'
 
@@ -12,7 +11,6 @@ export function createSharedPlugins(): PluginOption[] {
         },
       },
     }),
-    tailwindcss(),
   ]
 }
 
@@ -35,12 +33,15 @@ export function matchVendorChunk(id: string): string | undefined {
     return 'vue-vendor'
   }
   if (
-    id.includes('/node_modules/@m3e/') ||
     id.includes('/node_modules/lit/') ||
     id.includes('/node_modules/@lit/') ||
     id.includes('/node_modules/lit-html/') ||
-    id.includes('/node_modules/lit-element/')
+    id.includes('/node_modules/lit-element/') ||
+    id.includes('/node_modules/@m3e/web/dist/core')
   ) {
+    return 'm3e-core'
+  }
+  if (id.includes('/node_modules/@m3e/')) {
     return 'm3e-vendor'
   }
   return undefined
