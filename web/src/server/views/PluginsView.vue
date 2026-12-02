@@ -540,39 +540,41 @@ function onMarketSearchInput(ev: Event): void {
                     :checked="p.enabled"
                     @change="(e: Event) => handleToggleEnabled(p, readChecked(e))"
                   />
-                  <m3e-icon-button
-                    v-if="p.settings_schema.length"
-                    size="small"
-                    :title="t('plugins.settings')"
-                    :aria-label="t('plugins.settings')"
-                    @click="openSettings(p)"
-                  >
-                    <LuSettings class="icon-sm" />
-                  </m3e-icon-button>
-                  <m3e-icon-button
-                    size="small"
-                    :title="t('plugins.testRoute')"
-                    :aria-label="t('plugins.testRoute')"
-                    @click="openTestDialog(p)"
-                  >
-                    <LuPlay class="icon-sm is-primary" />
-                  </m3e-icon-button>
-                  <m3e-icon-button
-                    size="small"
-                    :title="t('plugins.editPlugin')"
-                    :aria-label="t('plugins.editPlugin')"
-                    @click="openEditPlugin(p)"
-                  >
-                    <LuCode2 class="icon-sm" />
-                  </m3e-icon-button>
-                  <m3e-icon-button
-                    size="small"
-                    :title="t('common.delete')"
-                    :aria-label="t('common.delete')"
-                    @click="handleDeletePlugin(p)"
-                  >
-                    <LuTrash2 class="icon-sm is-danger" />
-                  </m3e-icon-button>
+                  <div class="plugin-action-btns">
+                    <m3e-icon-button
+                      v-if="p.settings_schema.length"
+                      size="small"
+                      :title="t('plugins.settings')"
+                      :aria-label="t('plugins.settings')"
+                      @click="openSettings(p)"
+                    >
+                      <LuSettings class="icon-sm" />
+                    </m3e-icon-button>
+                    <m3e-icon-button
+                      size="small"
+                      :title="t('plugins.testRoute')"
+                      :aria-label="t('plugins.testRoute')"
+                      @click="openTestDialog(p)"
+                    >
+                      <LuPlay class="icon-sm is-primary" />
+                    </m3e-icon-button>
+                    <m3e-icon-button
+                      size="small"
+                      :title="t('plugins.editPlugin')"
+                      :aria-label="t('plugins.editPlugin')"
+                      @click="openEditPlugin(p)"
+                    >
+                      <LuCode2 class="icon-sm" />
+                    </m3e-icon-button>
+                    <m3e-icon-button
+                      size="small"
+                      :title="t('common.delete')"
+                      :aria-label="t('common.delete')"
+                      @click="handleDeletePlugin(p)"
+                    >
+                      <LuTrash2 class="icon-sm is-danger" />
+                    </m3e-icon-button>
+                  </div>
                 </div>
               </div>
 
@@ -1059,10 +1061,17 @@ function onMarketSearchInput(ev: Event): void {
 
 .plugin-top {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+@media (min-width: 600px) {
+  .plugin-top {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
 }
 
 .plugin-head-click {
@@ -1120,8 +1129,25 @@ function onMarketSearchInput(ev: Event): void {
 .plugin-actions {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  justify-content: space-between;
+  gap: 0.5rem;
   flex-shrink: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
+}
+
+.plugin-action-btns {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+@media (min-width: 600px) {
+  .plugin-actions {
+    justify-content: flex-end;
+    padding-top: 0;
+    border-top: none;
+  }
 }
 
 .routes-list {
