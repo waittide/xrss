@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { LuSearch, LuX } from 'vue-icons-plus/lu'
 
 const props = withDefaults(
@@ -24,15 +24,11 @@ const emit = defineEmits<{
 
 const inputRef = ref<HTMLInputElement | null>(null)
 
-const heightClass = computed(() =>
-  props.size === 'sm' ? 'h-9 px-3.5' : props.size === 'lg' ? 'h-12 px-4' : 'h-10 px-4',
-)
-
 function onInput(event: Event): void {
   emit('update:modelValue', (event.target as HTMLInputElement).value)
 }
 
-function clear(): void {
+function onClear(): void {
   emit('update:modelValue', '')
   emit('clear')
   inputRef.value?.focus()
@@ -46,28 +42,44 @@ onMounted(() => {
 </script>
 
 <template>
-  <div
-    class="flex items-center gap-2.5 w-full rounded-corner-full bg-surface-container-high text-on-surface border border-transparent transition-colors focus-within:border-primary focus-within:bg-surface-container-highest"
-    :class="heightClass"
+  <m3e-search-bar
+    class="xrss-search-bar"
+    :class="`size-${size}`"
+    clearable
+    clear-label="清除搜索"
+    @clear="onClear"
   >
-    <LuSearch class="size-4 text-on-surface-variant shrink-0" aria-hidden="true" />
+    <LuSearch slot="leading" class="search-icon" aria-hidden="true" />
     <input
       ref="inputRef"
+      slot="input"
       type="search"
       :value="modelValue"
       :placeholder="placeholder"
       :aria-label="ariaLabel || placeholder"
-      class="flex-1 min-w-0 bg-transparent text-body-medium text-on-surface placeholder:text-on-surface-variant/75 outline-none select-text"
       @input="onInput"
     />
-    <button
-      v-if="modelValue"
-      type="button"
-      aria-label="清除搜索"
-      class="inline-flex size-6 items-center justify-center rounded-corner-full text-on-surface-variant hover:bg-on-surface/8 hover:text-on-surface cursor-pointer shrink-0 transition-colors"
-      @click="clear"
-    >
-      <LuX class="size-4" />
-    </button>
-  </div>
+    <LuX slot="clear-icon" class="search-icon" aria-hidden="true" />
+  </m3e-search-bar>
 </template>
+
+<style scoped>
+.xrss-search-bar {
+  width: 100%;
+  --m3e-search-bar-container-height: 2.5rem;
+}
+
+.xrss-search-bar.size-sm {
+  --m3e-search-bar-container-height: 2.25rem;
+}
+
+.xrss-search-bar.size-lg {
+  --m3e-search-bar-container-height: 3rem;
+}
+
+.search-icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+</style>

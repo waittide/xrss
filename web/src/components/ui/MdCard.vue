@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-
-const props = withDefaults(
+withDefaults(
   defineProps<{
     variant?: 'elevated' | 'filled' | 'outlined'
     padding?: 'none' | 'sm' | 'md' | 'lg'
@@ -13,36 +11,51 @@ const props = withDefaults(
     shape: 'md',
   },
 )
-
-const classes = computed(() => {
-  const surface =
-    props.variant === 'elevated'
-      ? 'bg-surface-container-low shadow-elevation-1'
-      : props.variant === 'outlined'
-        ? 'bg-surface border border-outline-variant'
-        : 'bg-surface-container-highest'
-  const pad =
-    props.padding === 'none'
-      ? ''
-      : props.padding === 'sm'
-        ? 'p-3'
-        : props.padding === 'lg'
-          ? 'p-6'
-          : 'p-4'
-  const radius =
-    props.shape === 'xl'
-      ? 'rounded-corner-xl'
-      : props.shape === 'lg-increased'
-        ? 'rounded-corner-lg-increased'
-        : props.shape === 'lg'
-          ? 'rounded-corner-lg'
-          : 'rounded-corner-md'
-  return [radius, 'transition-colors duration-150', surface, pad]
-})
 </script>
 
 <template>
-  <div :class="classes">
-    <slot />
-  </div>
+  <m3e-card :variant="variant" class="card-bridge" :class="[`pad-${padding}`, `shape-${shape}`]">
+    <div slot="content" class="card-inner">
+      <slot />
+    </div>
+  </m3e-card>
 </template>
+
+<style scoped>
+.card-bridge {
+  width: 100%;
+  --m3e-card-padding: 0px;
+}
+
+.shape-md {
+  --m3e-card-shape: var(--md-sys-shape-corner-medium);
+}
+.shape-lg {
+  --m3e-card-shape: var(--md-sys-shape-corner-large);
+}
+.shape-lg-increased {
+  --m3e-card-shape: var(--md-sys-shape-corner-large-increased);
+}
+.shape-xl {
+  --m3e-card-shape: var(--md-sys-shape-corner-extra-large);
+}
+
+.card-inner {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.pad-none .card-inner {
+  padding: 0;
+}
+.pad-sm .card-inner {
+  padding: 0.75rem;
+}
+.pad-md .card-inner {
+  padding: 1rem;
+}
+.pad-lg .card-inner {
+  padding: 1.5rem;
+}
+</style>

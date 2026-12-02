@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useId } from 'vue'
+import { computed } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -16,48 +16,47 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const titleId = useId()
+const maxWidthValue = computed(() => {
+  if (props.maxWidth === 'max-w-md') return '28rem'
+  if (props.maxWidth === 'max-w-xl') return '36rem'
+  if (props.maxWidth === 'max-w-2xl') return '42rem'
+  if (props.maxWidth === 'max-w-3xl') return '48rem'
+  return '34rem'
+})
 
-function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && props.open) {
-    e.preventDefault()
-    e.stopImmediatePropagation()
+function onClosed(): void {
+  if (props.open) {
     emit('close')
   }
 }
-
-onMounted(() => window.addEventListener('keydown', onKeydown, true))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,var(--safe-area-top))] pb-[max(0.75rem,var(--safe-area-bottom))] bg-scrim/50 backdrop-blur-[2px]"
-      @click.self="emit('close')"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        :aria-labelledby="title ? titleId : undefined"
-        class="w-full rounded-corner-xl bg-surface-container-high text-on-surface shadow-elevation-3 p-4 sm:p-6 max-h-[90dvh] flex flex-col gap-4"
-        :class="maxWidth"
-      >
-        <h2
-          v-if="title"
-          :id="titleId"
-          class="text-headline-small text-on-surface font-normal"
-        >
-          {{ title }}
-        </h2>
-        <div class="overflow-y-auto flex-1 pr-0.5">
-          <slot />
-        </div>
-        <div v-if="$slots.actions" class="flex items-center justify-end gap-2 pt-2">
-          <slot name="actions" />
-        </div>
-      </div>
+  <m3e-dialog
+    class="xrss-dialog"
+    dismissible
+    :open="open"
+    :style="{ '--m3e-dialog-max-width': maxWidthValue }"
+    @closed="onClosed"
+  >
+    <span v-if="title" slot="header">{{ title }}</span>
+    <slot />
+    <div v-if="$slots.actions" slot="actions" class="dialog-actions">
+      <slot name="actions" />
     </div>
-  </Teleport>
+  </m3e-dialog>
 </template>
+
+<style scoped>
+.xrss-dialog {
+  --m3e-dialog-min-width: min(21rem, calc(100vw - 2rem));
+  --m3e-dialog-max-height: calc(90dvh - var(--safe-area-top) - var(--safe-area-bottom));
+}
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+</style>

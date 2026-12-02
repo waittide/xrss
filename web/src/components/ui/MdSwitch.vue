@@ -15,43 +15,55 @@ const emit = defineEmits<{
   'update:modelValue': [value: boolean]
 }>()
 
-function toggle(): void {
+function onChange(event: Event): void {
   if (props.disabled) return
-  emit('update:modelValue', !props.modelValue)
+  const checked = Boolean((event.target as { checked?: boolean }).checked)
+  emit('update:modelValue', checked)
 }
 </script>
 
 <template>
-  <div
-    class="flex items-center justify-between gap-4 py-1 select-none"
-    :class="disabled ? 'opacity-50' : 'cursor-pointer'"
-    @click="toggle"
-  >
-    <div v-if="label || description" class="flex flex-col">
-      <span v-if="label" class="text-body-large text-on-surface">{{ label }}</span>
-      <span v-if="description" class="text-body-small text-on-surface-variant">{{ description }}</span>
-    </div>
-    <button
-      type="button"
-      role="switch"
-      :aria-checked="modelValue"
+  <label class="switch-row" :class="{ 'is-disabled': disabled }">
+    <span v-if="label || description" class="switch-text">
+      <span v-if="label" class="md-body-large switch-title">{{ label }}</span>
+      <span v-if="description" class="md-body-small switch-desc">{{ description }}</span>
+    </span>
+    <m3e-switch
+      icons="selected"
+      :checked="modelValue"
       :disabled="disabled"
-      class="relative inline-flex h-8 w-13 shrink-0 items-center rounded-corner-full border-2 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-      :class="
-        modelValue
-          ? 'bg-primary border-primary'
-          : 'bg-surface-container-highest border-outline'
-      "
-      @click.stop="toggle"
-    >
-      <span
-        class="inline-block rounded-corner-full transition-all duration-150"
-        :class="
-          modelValue
-            ? 'size-6 translate-x-5.5 bg-on-primary'
-            : 'size-4 translate-x-1 bg-outline'
-        "
-      />
-    </button>
-  </div>
+      @change="onChange"
+    />
+  </label>
 </template>
+
+<style scoped>
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.25rem;
+  user-select: none;
+  cursor: pointer;
+}
+
+.switch-row.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.switch-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switch-title {
+  color: var(--md-sys-color-on-surface);
+}
+
+.switch-desc {
+  color: var(--md-sys-color-on-surface-variant);
+}
+</style>

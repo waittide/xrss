@@ -18,25 +18,25 @@ const props = withDefaults(
 
 const displayText = computed(() => {
   if (props.dot) return ''
-  return props.count > props.max ? props.max + '+' : String(props.count)
+  return props.count > props.max ? `${props.max}+` : String(props.count)
 })
 
 const visible = computed(() => props.dot || props.count > 0)
-
-const toneClass = computed(() =>
-  props.tone === 'primary' ? 'bg-primary text-on-primary' : 'bg-error text-on-error',
-)
 </script>
 
 <template>
-  <span
+  <m3e-badge
     v-if="visible"
-    class="inline-flex items-center justify-center rounded-corner-full font-medium shrink-0"
-    :class="[
-      toneClass,
-      dot ? 'size-1.5' : 'min-w-4 h-4 px-1 text-label-small leading-none',
-    ]"
+    :size="dot ? 'small' : 'large'"
+    :class="{ 'is-primary': tone === 'primary' }"
   >
     {{ displayText }}
-  </span>
+  </m3e-badge>
 </template>
+
+<style scoped>
+.is-primary {
+  --m3e-badge-container-color: var(--md-sys-color-primary);
+  --m3e-badge-text-color: var(--md-sys-color-on-primary);
+}
+</style>

@@ -17,7 +17,7 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
-const triggerRef = ref<HTMLButtonElement | null>(null)
+const triggerRef = ref<HTMLElement | null>(null)
 const panelRef = ref<HTMLDivElement | null>(null)
 const svRef = ref<HTMLDivElement | null>(null)
 const hueRef = ref<HTMLDivElement | null>(null)
@@ -189,7 +189,7 @@ function onHueMove(e: PointerEvent): void {
   handleHuePointer(e)
 }
 
-function onHexInputChange(e: Event): void {
+function onHexInput(e: Event): void {
   const raw = (e.target as HTMLInputElement).value.trim()
   hexInput.value = raw
   const normalized = raw.startsWith('#') ? raw : `#${raw}`
@@ -202,111 +202,225 @@ function onHexInputChange(e: Event): void {
   }
 }
 
-function onOutsidePointer(e: MouseEvent): void {
+function onDocPointerDown(e: PointerEvent): void {
   if (!open.value) return
   const target = e.target as Node | null
-  if (
-    target &&
-    !triggerRef.value?.contains(target) &&
-    !panelRef.value?.contains(target)
-  ) {
+  if (!target) return
+  if (triggerRef.value?.contains(target) || panelRef.value?.contains(target)) return
+  open.value = false
+}
+
+function onDocKeydown(e: KeyboardEvent): void {
+  if (open.value && e.key === 'Escape') {
     open.value = false
   }
 }
 
-function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && open.value) open.value = false
-}
-
 watch(open, (isOpen) => {
   if (isOpen) {
-    window.addEventListener('mousedown', onOutsidePointer, true)
-    window.addEventListener('keydown', onKeydown)
+    window.addEventListener('pointerdown', onDocPointerDown, true)
+    window.addEventListener('keydown', onDocKeydown)
     window.addEventListener('resize', updatePanelPosition)
   } else {
-    window.removeEventListener('mousedown', onOutsidePointer, true)
-    window.removeEventListener('keydown', onKeydown)
+    window.removeEventListener('pointerdown', onDocPointerDown, true)
+    window.removeEventListener('keydown', onDocKeydown)
     window.removeEventListener('resize', updatePanelPosition)
   }
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('mousedown', onOutsidePointer, true)
-  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('pointerdown', onDocPointerDown, true)
+  window.removeEventListener('keydown', onDocKeydown)
   window.removeEventListener('resize', updatePanelPosition)
 })
 </script>
 
 <template>
-  <div class="inline-flex">
-    <button
-      ref="triggerRef"
-      type="button"
-      class="inline-flex items-center gap-2.5 h-11 px-3.5 rounded-corner-full bg-surface-container-high hover:bg-surface-container-highest text-label-large text-on-surface border border-outline-variant/50 transition-colors cursor-pointer"
+  <span ref="triggerRef" class="picker-trigger-wrap">
+    <m3e-button
+      variant="outlined"
+      size="small"
+      :aria-expanded="open"
       @click="toggle"
     >
       <span
-        class="size-6 rounded-corner-full border border-outline-variant/70 shrink-0 shadow-elevation-1"
+        slot="icon"
+        class="trigger-swatch"
         :style="{ backgroundColor: modelValue }"
       />
-      <span>{{ label }}</span>
-      <LuPipette class="size-3.5 text-on-surface-variant" />
-    </button>
+      <span class="trigger-label">{{ label }}</span>
+      <LuPipette slot="trailing-icon" class="trigger-icon" />
+    </m3e-button>
+  </span>
 
-    <Teleport to="body">
+  <Teleport to="body">
+    <div
+      v-if="open"
+      ref="panelRef"
+      :style="panelStyle"
+      class="picker-panel"
+    >
       <div
-        v-if="open"
-        ref="panelRef"
-        :style="panelStyle"
-        class="z-90 p-3.5 rounded-corner-xl bg-surface-container-high border border-outline-variant/50 shadow-elevation-3 flex flex-col gap-3 select-none"
+        ref="svRef"
+        class="sv-plane"
+        :style="{
+          backgroundColor: pureHueCss,
+          backgroundImage:
+            'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)',
+        }"
+        @pointerdown="onSvDown"
+        @pointermove="onSvMove"
       >
-        <!-- Saturation / Value 2D Area -->
         <div
-          ref="svRef"
-          class="relative h-36 w-full rounded-corner-lg overflow-hidden cursor-crosshair touch-none"
-          :style="{ backgroundColor: pureHueCss }"
-          @pointerdown="onSvDown"
-          @pointermove="onSvMove"
-        >
-          <div class="absolute inset-0 bg-gradient-to-r from-white to-transparent" />
-          <div class="absolute inset-0 bg-gradient-to-t from-black to-transparent" />
-          <div
-            class="absolute size-4 rounded-corner-full border-2 border-white shadow-elevation-2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-            :style="{ left: `${sat}%`, top: `${100 - val}%` }"
-          />
-        </div>
-
-        <!-- Hue Spectrum Bar -->
-        <div
-          ref="hueRef"
-          class="relative h-4 w-full rounded-corner-full cursor-pointer touch-none"
-          style="background: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)"
-          @pointerdown="onHueDown"
-          @pointermove="onHueMove"
-        >
-          <div
-            class="absolute top-1/2 size-4.5 rounded-corner-full bg-white border-2 border-outline shadow-elevation-1 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-            :style="{ left: `${(hue / 359) * 100}%` }"
-          />
-        </div>
-
-        <!-- Preview & Hex Input -->
-        <div class="flex items-center gap-2">
-          <div
-            class="size-9 rounded-corner-md border border-outline-variant/60 shrink-0"
-            :style="{ backgroundColor: modelValue }"
-          />
-          <input
-            :value="hexInput"
-            type="text"
-            maxlength="7"
-            spellcheck="false"
-            placeholder="#0061a4"
-            class="flex-1 h-9 px-2.5 rounded-corner-md bg-surface-container-lowest border border-outline-variant text-body-medium font-mono text-on-surface outline-none focus:border-primary"
-            @input="onHexInputChange"
-          />
-        </div>
+          class="sv-cursor"
+          :style="{ left: `${sat}%`, top: `${100 - val}%`, backgroundColor: modelValue }"
+        />
       </div>
-    </Teleport>
-  </div>
+
+      <div
+        ref="hueRef"
+        class="hue-track"
+        :style="{
+          background:
+            'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)',
+        }"
+        @pointerdown="onHueDown"
+        @pointermove="onHueMove"
+      >
+        <div
+          class="hue-thumb"
+          :style="{ left: `${(hue / 359) * 100}%`, backgroundColor: pureHueCss }"
+        />
+      </div>
+
+      <div class="hex-row">
+        <span class="hex-preview" :style="{ backgroundColor: modelValue }" />
+        <input
+          type="text"
+          :value="hexInput"
+          maxlength="7"
+          spellcheck="false"
+          aria-label="Hex 颜色值"
+          class="hex-input"
+          @input="onHexInput"
+        />
+        <m3e-button variant="tonal" size="extra-small" @click="open = false">
+          完成
+        </m3e-button>
+      </div>
+    </div>
+  </Teleport>
 </template>
+
+<style scoped>
+.picker-trigger-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.trigger-swatch {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 50%, transparent);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.trigger-label {
+  white-space: nowrap;
+}
+
+.trigger-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.picker-panel {
+  z-index: var(--z-popover);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
+  box-shadow: var(--md-sys-elevation-3);
+  padding: 0.875rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  user-select: none;
+}
+
+.sv-plane {
+  position: relative;
+  height: 9rem;
+  width: 100%;
+  border-radius: var(--md-sys-shape-corner-medium);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.sv-cursor {
+  position: absolute;
+  width: 1rem;
+  height: 1rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: 2px solid #ffffff;
+  box-shadow: var(--md-sys-elevation-2);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.hue-track {
+  position: relative;
+  height: 0.875rem;
+  width: 100%;
+  border-radius: var(--md-sys-shape-corner-full);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.hue-thumb {
+  position: absolute;
+  top: 50%;
+  width: 1rem;
+  height: 1rem;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: 2px solid #ffffff;
+  box-shadow: var(--md-sys-elevation-2);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.hex-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hex-preview {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--md-sys-shape-corner-small);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent);
+  flex-shrink: 0;
+}
+
+.hex-input {
+  flex: 1;
+  min-width: 0;
+  height: 2rem;
+  padding: 0 0.625rem;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container-highest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  color: var(--md-sys-color-on-surface);
+  outline: none;
+}
+
+.hex-input:focus {
+  border-color: var(--md-sys-color-primary);
+}
+</style>
