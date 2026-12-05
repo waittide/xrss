@@ -1,12 +1,12 @@
 services:
   xrss:
     image: ghcr.io/waittide/xrss:latest
-    container_name: xrss-server
+    container_name: xrss
     restart: unless-stopped
     ports:
       - "8092:8092"
     environment:
-      XRSS_LISTEN: "0.0.0.0:8092"
+      XRSS_BIND: "0.0.0.0:8092"
       XRSS_DATA_DIR: "/data"
       # Optional: PostgreSQL / MySQL connection string (defaults to SQLite in /data/xrss.db)
       # XRSS_DATABASE_URL: "postgres://user:pass@postgres:5432/xrss"

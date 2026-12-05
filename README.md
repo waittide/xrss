@@ -4,7 +4,7 @@
 
 ## 核心特性
 
-### 服务端 (`xrss-server`)
+### 服务端 (`xrss serve`)
 - **单一 Rust 二进制 + 内嵌 Web SPA**：基于 `axum`、`tokio`、`toasty`（默认 SQLite，支持 `db-postgres` / `db-mysql` features）与 `rust-embed`。
 - **多用户与权限管理**：Argon2id 密码哈希、JWT Web 会话、API Key 管理与管理员控制台。
 - **全格式订阅与智能抓取**：支持 RSS 2.0 / Atom 1.0 / JSON Feed 1.0 & 1.1、HTML 网站自动探测订阅源、ETag / Last-Modified 条件抓取、后台定时轮询与指数退避、OPML 2.0 导入导出。
@@ -31,7 +31,7 @@
 xrss/
 ├── crates/
 │   ├── xrss-core/      # 领域模型、toasty 持久化、RSS/Atom/JSON 解析、Readability、规则与 OPML
-│   └── xrss/           # xrss-server 二进制：Web API、Miniflux/Fever/GReader 协议与内嵌 SPA
+│   └── xrss/           # xrss CLI & 服务端二进制（`xrss serve`）：Web API、Miniflux/Fever/GReader 协议与内嵌 SPA
 ├── apps/
 │   └── xrss-app/       # Tauri v2 跨平台客户端：本地引擎、多协议同步网关与内嵌 ReadYou SPA
 └── web/                # pnpm + Vue 3 + TypeScript + Tailwind CSS v4 + MD3 设计系统
@@ -68,7 +68,7 @@ pnpm --dir web install
 pnpm --dir web run build
 
 # 2. 启动服务端（默认监听 0.0.0.0:8092，数据存放在 ./data）
-cargo run -p xrss -- --bind 127.0.0.1:8092 --data-dir ./data
+cargo run -p xrss -- serve --bind 127.0.0.1:8092 --data-dir ./data
 
 # 3. 启动 Tauri 桌面客户端（或无头网关模式）
 cargo run --manifest-path apps/xrss-app/Cargo.toml

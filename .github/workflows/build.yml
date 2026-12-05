@@ -151,10 +151,10 @@ jobs:
             echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
           } >> "$GITHUB_ENV"
 
-      - name: Build xrss-server (SQLite + PostgreSQL + MySQL)
+      - name: Build xrss (SQLite + PostgreSQL + MySQL)
         run: |
           set -o pipefail
-          cargo build --release --target "${{ matrix.target }}" -p xrss --bin xrss-server --all-features 2>&1 | tee cargo-build.log || {
+          cargo build --release --target "${{ matrix.target }}" -p xrss --bin xrss --all-features 2>&1 | tee cargo-build.log || {
             echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference' cargo-build.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
             exit 1
           }
@@ -163,15 +163,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-out
-          src="target/${{ matrix.target }}/release/xrss-server"
+          src="target/${{ matrix.target }}/release/xrss"
           test -f "$src"
           file "$src" || true
           ls -lh "$src"
-          stage="dist-stage/xrss-server-${{ matrix.name }}"
+          stage="dist-stage/xrss-${{ matrix.name }}"
           mkdir -p "$stage"
           cp "$src" "$stage/"
           cp LICENSE "$stage/"
-          tar -C "$stage" -czf "dist-out/xrss-server-${{ matrix.name }}.tar.gz" .
+          tar -C "$stage" -czf "dist-out/xrss-${{ matrix.name }}.tar.gz" .
 
       - name: Upload server binary artifact
         uses: actions/upload-artifact@v4
@@ -209,11 +209,11 @@ jobs:
         with:
           key: server-windows-x86_64
 
-      - name: Build xrss-server (SQLite + PostgreSQL + MySQL)
+      - name: Build xrss (SQLite + PostgreSQL + MySQL)
         shell: bash
         run: |
           set -o pipefail
-          cargo build --release --target x86_64-pc-windows-msvc -p xrss --bin xrss-server --all-features 2>&1 | tee cargo-build.log || {
+          cargo build --release --target x86_64-pc-windows-msvc -p xrss --bin xrss --all-features 2>&1 | tee cargo-build.log || {
             echo "::error::$(grep -E 'error(\[|:)|panicked at|fatal error|undefined reference' cargo-build.log | tail -n 12 | tr '\n' ' ' | cut -c1-1500)"
             exit 1
           }
@@ -223,13 +223,13 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path "dist-out" | Out-Null
-          $src = "target\x86_64-pc-windows-msvc\release\xrss-server.exe"
+          $src = "target\x86_64-pc-windows-msvc\release\xrss.exe"
           if (-not (Test-Path $src)) { throw "Missing binary: $src" }
-          $stage = "dist-stage\xrss-server-windows-x86_64"
+          $stage = "dist-stage\xrss-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item $src -Destination $stage
           Copy-Item "LICENSE" -Destination $stage
-          Compress-Archive -Path "$stage\*" -DestinationPath "dist-out\xrss-server-windows-x86_64.zip" -Force
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist-out\xrss-windows-x86_64.zip" -Force
 
       - name: Upload server binary artifact
         uses: actions/upload-artifact@v4
@@ -261,11 +261,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p docker-ctx/amd64 docker-ctx/arm64
-          tar -xzf server-archives/xrss-server-linux-x86_64.tar.gz -C docker-ctx/amd64
-          tar -xzf server-archives/xrss-server-linux-aarch64.tar.gz -C docker-ctx/arm64
-          test -f docker-ctx/amd64/xrss-server
-          test -f docker-ctx/arm64/xrss-server
-          chmod +x docker-ctx/amd64/xrss-server docker-ctx/arm64/xrss-server
+          tar -xzf server-archives/xrss-linux-x86_64.tar.gz -C docker-ctx/amd64
+          tar -xzf server-archives/xrss-linux-aarch64.tar.gz -C docker-ctx/arm64
+          test -f docker-ctx/amd64/xrss
+          test -f docker-ctx/arm64/xrss
+          chmod +x docker-ctx/amd64/xrss docker-ctx/arm64/xrss
           cat > docker-ctx/Dockerfile <<'EOF'
           FROM debian:bookworm-slim
           ARG TARGETARCH
@@ -273,8 +273,8 @@ jobs:
               && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
               && rm -rf /var/lib/apt/lists/* \
               && useradd --system --uid 1000 --create-home --home-dir /data xrss
-          COPY ${TARGETARCH}/xrss-server /usr/local/bin/xrss-server
-          ENV XRSS_LISTEN=0.0.0.0:8092 \
+          COPY ${TARGETARCH}/xrss /usr/local/bin/xrss
+          ENV XRSS_BIND=0.0.0.0:8092 \
               XRSS_DATA_DIR=/data
           WORKDIR /data
           VOLUME ["/data"]
@@ -282,7 +282,8 @@ jobs:
           USER xrss
           HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
               CMD curl -fsS http://127.0.0.1:8092/api/v1/health >/dev/null || exit 1
-          ENTRYPOINT ["/usr/local/bin/xrss-server"]
+          ENTRYPOINT ["/usr/local/bin/xrss"]
+          CMD ["serve"]
           EOF
 
       - name: Set up QEMU
@@ -644,7 +645,7 @@ jobs:
           fi
           xcodegen --version
 
-      - name: Build & package xrss-server (macOS aarch64 + x86_64)
+      - name: Build & package xrss (macOS aarch64 + x86_64)
         shell: bash
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -655,16 +656,16 @@ jobs:
             name="${pair%%:*}"
             target="${pair##*:}"
             echo "=== Building server ${name} (${target}) ==="
-            cargo build --release --target "$target" -p xrss --bin xrss-server --all-features
-            src="target/${target}/release/xrss-server"
+            cargo build --release --target "$target" -p xrss --bin xrss --all-features
+            src="target/${target}/release/xrss"
             test -f "$src"
             file "$src" || true
-            stage="dist-stage/xrss-server-${name}"
+            stage="dist-stage/xrss-${name}"
             rm -rf "$stage"
             mkdir -p "$stage"
             cp "$src" "$stage/"
             cp LICENSE "$stage/"
-            tar -C "$stage" -czf "dist-server-out/xrss-server-${name}.tar.gz" .
+            tar -C "$stage" -czf "dist-server-out/xrss-${name}.tar.gz" .
           done
           ls -lh dist-server-out/
 

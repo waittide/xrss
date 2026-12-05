@@ -3,20 +3,15 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use clap::Parser;
+use clap::{Args, Parser, Subcommand};
 use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 use xrss::{XrssApp, XrssConfig, XrssInitOptions};
 use xrss_core::infra::security::generate_random_secret_hex;
 
-#[derive(Debug, Parser)]
-#[command(
-    name = "xrss-server",
-    version,
-    about = "Self-hosted multi-user RSS reader & feed aggregator server"
-)]
-struct Cli {
+#[derive(Debug, Clone, Args)]
+struct ServeArgs {
     /// Socket address to listen on
     #[arg(long, env = "XRSS_BIND", default_value = "0.0.0.0:8092")]
     bind: SocketAddr,
@@ -52,6 +47,26 @@ struct Cli {
     /// Optional external frontend build directory (`web/dist-server`) overriding embedded assets
     #[arg(long, env = "XRSS_WEB_DIR")]
     web_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Start the XRSS server (default when no subcommand is given)
+    Serve(ServeArgs),
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "xrss",
+    version,
+    about = "Self-hosted multi-user RSS reader & feed aggregator CLI"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+
+    #[command(flatten)]
+    serve: ServeArgs,
 }
 
 fn load_or_generate_secret(data_dir: &Path) -> anyhow::Result<String> {
@@ -113,49 +128,56 @@ async fn shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::Serve(args)) => run_server(args).await,
+        None => run_server(cli.serve).await,
+    }
+}
+
+async fn run_server(args: ServeArgs) -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
         .init();
 
-    let cli = Cli::parse();
-    let secret = match cli.secret.filter(|s| s.trim().len() >= 16) {
+    let secret = match args.secret.filter(|s| s.trim().len() >= 16) {
         Some(s) => s,
-        None => load_or_generate_secret(&cli.data_dir)?,
+        None => load_or_generate_secret(&args.data_dir)?,
     };
 
-    let database_url = cli
+    let database_url = args
         .database_url
-        .unwrap_or_else(|| format!("sqlite:{}", cli.data_dir.join("xrss.db").display()));
+        .unwrap_or_else(|| format!("sqlite:{}", args.data_dir.join("xrss.db").display()));
 
     let allow_private_ips = std::env::var("XRSS_ALLOW_PRIVATE_IPS_FOR_TESTING")
         .ok()
         .is_some_and(|v| v.trim() == "1")
-        && cli.bind.ip().is_loopback();
+        && args.bind.ip().is_loopback();
 
     let app = XrssApp::init(
         XrssConfig {
-            data_dir: cli.data_dir,
+            data_dir: args.data_dir,
             database_url,
             secret,
-            jwt_ttl_secs: cli.jwt_ttl_secs,
-            polling_interval_secs: cli.polling_interval_secs,
-            external_web_dir: cli.web_dir,
+            jwt_ttl_secs: args.jwt_ttl_secs,
+            polling_interval_secs: args.polling_interval_secs,
+            external_web_dir: args.web_dir,
         },
         XrssInitOptions {
             allow_permissive_cors: false,
-            cors_allow_origins: cli.cors_allow_origins,
+            cors_allow_origins: args.cors_allow_origins,
             allow_private_ips,
             enable_background_poller: true,
         },
     )
     .await?;
 
-    let listener = TcpListener::bind(cli.bind)
+    let listener = TcpListener::bind(args.bind)
         .await
-        .with_context(|| format!("failed to bind {}", cli.bind))?;
-    info!(addr = %listener.local_addr()?, "xrss-server listening");
+        .with_context(|| format!("failed to bind {}", args.bind))?;
+    info!(addr = %listener.local_addr()?, "xrss listening");
 
     axum::serve(listener, app.router())
         .with_graceful_shutdown(shutdown_signal())
@@ -163,4 +185,34 @@ async fn main() -> anyhow::Result<()> {
 
     app.shutdown();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_accepts_serve_subcommand_and_default_fallback() {
+        let serve = Cli::try_parse_from([
+            "xrss",
+            "serve",
+            "--bind",
+            "127.0.0.1:9092",
+            "--data-dir",
+            "/tmp/xrss-serve",
+        ])
+        .expect("xrss serve should parse");
+        match serve.command {
+            Some(Command::Serve(args)) => {
+                assert_eq!(args.bind, "127.0.0.1:9092".parse().unwrap());
+                assert_eq!(args.data_dir, PathBuf::from("/tmp/xrss-serve"));
+            }
+            other => panic!("expected Command::Serve, got {other:?}"),
+        }
+
+        let fallback = Cli::try_parse_from(["xrss", "--bind", "127.0.0.1:9093"])
+            .expect("bare xrss flags should parse");
+        assert!(fallback.command.is_none());
+        assert_eq!(fallback.serve.bind, "127.0.0.1:9093".parse().unwrap());
+    }
 }

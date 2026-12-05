@@ -3,9 +3,10 @@ name = "xrss"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+default-run = "xrss"
 
 [[bin]]
-name = "xrss-server"
+name = "xrss"
 path = "src/main.rs"
 
 [features]
